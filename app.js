@@ -1282,6 +1282,9 @@ async function getTransactionFromForm() {
         store_sales_name: document.getElementById('rep-sales-store').value,
         customer_name: document.getElementById('cust-name').value,
         customer_phone: document.getElementById('cust-phone').value,
+        customer_email: document.getElementById('cust-email')?.value.trim() || '',
+        tracking_token: (State.activeEditId && State.activeEditTrackingToken) || ('TRK-' + Math.random().toString(36).slice(2, 10).toUpperCase()),
+        portal_base_url: window.location.origin + window.location.pathname,
         customer_address: document.getElementById('cust-address').value,
         customer_city: document.getElementById('cust-city').value,
 
@@ -1395,6 +1398,8 @@ async function populateFormForEdit(tx) {
     document.getElementById('rep-sales-store').value = tx.store_sales_name;
     document.getElementById('cust-name').value = tx.customer_name;
     document.getElementById('cust-phone').value = tx.customer_phone;
+    if (document.getElementById('cust-email')) document.getElementById('cust-email').value = tx.customer_email || '';
+    State.activeEditTrackingToken = tx.tracking_token || '';
     document.getElementById('cust-address').value = tx.customer_address;
     document.getElementById('cust-city').value = tx.customer_city;
 
@@ -4823,6 +4828,18 @@ document.addEventListener('DOMContentLoaded', async () => {
     // 0. Initial Boot Guard - show loading overlay
     showInitialLoading('Menyiapkan Sistem Sovia Jewelry...', 'Memuat basis data lokal & memeriksa sesi...');
 
+    // 0. Check if opened via External Customer/B2B 2-Way Tracking Link (?track=...&token=...)
+    const urlParams = new URLSearchParams(window.location.search);
+    const trackDoc = urlParams.get('track');
+    const trackToken = urlParams.get('token');
+    if (trackDoc && trackToken) {
+        await initDatabase();
+        await loadAllMasterDataToCache();
+        hideInitialLoading();
+        await openPublicTrackingPortal(trackDoc, trackToken);
+        return;
+    }
+
     // 1. Initialize local databases
     await initDatabase();
     await loadAllMasterDataToCache();
@@ -7432,9 +7449,12 @@ async function printCollectiveSuratJalan(type) {
         </style>
     </head>
     <body onload="window.print(); setTimeout(() => window.close(), 1000);">
-        <div class="header">
-            <h1>SOVIA JEWELRY — ${title}</h1>
-            <p><strong>Tanggal Cetak:</strong> ${todayStr} | <strong>Operator:</strong> ${State.currentUser ? State.currentUser.username : 'Admin'}</p>
+        <div class="header" style="display:flex; justify-content:space-between; align-items:center; text-align:left;">
+            <div>
+                <h1>SOVIA JEWELRY — ${title}</h1>
+                <p><strong>Tanggal Cetak:</strong> ${todayStr} | <strong>Operator:</strong> ${State.currentUser ? State.currentUser.username : 'Admin'}</p>
+            </div>
+            ${generateQrDataUrl(`${type.toUpperCase()}-${todayStr}`) ? `<img src="${generateQrDataUrl(`${type.toUpperCase()}-${todayStr}`)}" alt="QR" style="width:56px; height:56px;" />` : ''}
         </div>
         
         <table class="content-table">
@@ -7560,6 +7580,7 @@ async function printMeltingJobSingle(jobId) {
             <div class="doc-tag">
                 <span class="badge">LEMBAR KERJA RESMI</span>
                 <div class="id">${job.id}</div>
+                ${generateQrDataUrl(job.id) ? `<img src="${generateQrDataUrl(job.id)}" alt="QR ${job.id}" style="width:68px; height:68px; margin-top:6px;" />` : ''}
             </div>
         </div>
 
@@ -8876,6 +8897,33 @@ window.getMaxShrinkageTolerancePct = getMaxShrinkageTolerancePct;
 async function renderSprint3ProductionTables() {
     const metals = State.masterData.metals || [];
 
+    // 0. Work Orders Table (PO Handmade, PO Casting, PO B2B, Restock Ready Stock)
+    const woBody = document.querySelector('#table-work-orders tbody');
+    if (woBody) {
+        const wos = (await getLocalData('work_orders')) || [];
+        if (wos.length === 0) {
+            renderEmptyTableRow(woBody, 7, 'Belum ada Work Order baru tercatat.');
+        } else {
+            const frag = document.createDocumentFragment();
+            wos.slice().reverse().forEach((w) => {
+                const m = metals.find((x) => x.id === w.metal_id);
+                const tr = createDomEl('tr', {
+                    children: [
+                        createDomEl('td', { children: [createDomEl('strong', { text: w.wo_id })] }),
+                        createDomEl('td', { children: [createDomEl('span', { className: 'badge secondary', text: w.order_type || '-' })] }),
+                        createDomEl('td', { text: w.source_order_id || '-' }),
+                        createDomEl('td', { children: [createDomEl('span', { className: w.production_path === 'HANDMADE' ? 'badge warning' : 'badge info', text: w.production_path || 'CASTING' })] }),
+                        createDomEl('td', { text: `${m ? m.name : w.metal_id || '-'} (Sz ${w.ring_size || '-'})` }),
+                        createDomEl('td', { text: `${(parseFloat(w.target_weight_gr) || 0).toFixed(3)} gr` }),
+                        createDomEl('td', { children: [createDomEl('span', { className: 'badge success', text: w.status || 'OPEN' })] })
+                    ]
+                });
+                frag.appendChild(tr);
+            });
+            woBody.replaceChildren(frag);
+        }
+    }
+
     // 1. Casting Trees
     const treeBody = document.querySelector('#table-casting-trees tbody');
     if (treeBody) {
@@ -8917,6 +8965,18 @@ async function renderSprint3ProductionTables() {
                 let badgeClass = 'badge success';
                 if (q.result === 'FAIL_MICRO') badgeClass = 'badge warning';
                 else if (q.result === 'FAIL_MACRO') badgeClass = 'badge danger';
+                const actCell = createDomEl('td', { style: { textAlign: 'center' } });
+                if (q.result === 'PASSED' && q.wo_id) {
+                    const btnSku = createDomEl('button', {
+                        className: 'premium-btn btn-sm',
+                        text: '+ Ready SKU',
+                        style: { padding: '3px 8px', fontSize: '11px' }
+                    });
+                    btnSku.addEventListener('click', () => registerSkuFromQa(q.wo_id));
+                    actCell.appendChild(btnSku);
+                } else {
+                    actCell.appendChild(createDomEl('span', { text: '-', style: { color: 'var(--text-muted)', fontSize: '11px' } }));
+                }
                 const tr = createDomEl('tr', {
                     children: [
                         createDomEl('td', { children: [createDomEl('strong', { text: q.inspection_id })] }),
@@ -8925,7 +8985,8 @@ async function renderSprint3ProductionTables() {
                         createDomEl('td', { children: [createDomEl('span', { className: badgeClass, text: q.result || 'PASSED' })] }),
                         createDomEl('td', { text: q.rework_wo_id || '-' }),
                         createDomEl('td', { text: q.notes || '-' }),
-                        createDomEl('td', { text: q.inspected_by || '-' })
+                        createDomEl('td', { text: q.inspected_by || '-' }),
+                        actCell
                     ]
                 });
                 frag.appendChild(tr);
@@ -9199,10 +9260,16 @@ async function renderSprint4Tables() {
     if (skuBody) {
         const skus = (await getLocalData('finished_goods_skus')) || [];
         if (skus.length === 0) {
-            renderEmptyTableRow(skuBody, 7, 'Belum ada barcode barang jadi terdaftar.');
+            renderEmptyTableRow(skuBody, 8, 'Belum ada barcode barang jadi terdaftar.');
         } else {
             const frag = document.createDocumentFragment();
             skus.slice().reverse().forEach((s) => {
+                const lblBtn = createDomEl('button', {
+                    className: 'premium-btn btn-sec btn-sm',
+                    style: { padding: '3px 8px', fontSize: '11px' },
+                    children: [createDomEl('i', { className: 'fa-solid fa-qrcode' }), document.createTextNode(' Label')]
+                });
+                lblBtn.addEventListener('click', () => printLabelSku(s.sku_barcode));
                 const tr = createDomEl('tr', {
                     children: [
                         createDomEl('td', { children: [createDomEl('strong', { text: s.sku_barcode })] }),
@@ -9211,7 +9278,8 @@ async function renderSprint4Tables() {
                         createDomEl('td', { text: `${(parseFloat(s.weight_gr) || 0).toFixed(3)} gr` }),
                         createDomEl('td', { text: canSeeHpp ? formatRupiah(s.hpp_final_idr || 0) : 'Rp •••' }),
                         createDomEl('td', { children: [createDomEl('strong', { text: formatRupiah(s.locked_price_idr || 0) })] }),
-                        createDomEl('td', { children: [createDomEl('span', { className: s.status === 'AVAILABLE' ? 'badge success' : 'badge secondary', text: s.status || 'AVAILABLE' })] })
+                        createDomEl('td', { children: [createDomEl('span', { className: s.status === 'AVAILABLE' ? 'badge success' : 'badge secondary', text: s.status || 'AVAILABLE' })] }),
+                        createDomEl('td', { style: { textAlign: 'center' }, children: [lblBtn] })
                     ]
                 });
                 frag.appendChild(tr);
@@ -9308,10 +9376,22 @@ async function renderSprint4Tables() {
     if (trfBody) {
         const transfers = (await getLocalData('stock_transfers')) || [];
         if (transfers.length === 0) {
-            renderEmptyTableRow(trfBody, 6, 'Belum ada surat transfer stok antar-cabang.');
+            renderEmptyTableRow(trfBody, 7, 'Belum ada surat transfer stok antar-cabang.');
         } else {
             const frag = document.createDocumentFragment();
             transfers.slice().reverse().forEach((t) => {
+                const actTd = createDomEl('td', { style: { textAlign: 'center' } });
+                if (t.status === 'IN_TRANSIT') {
+                    const btnRec = createDomEl('button', {
+                        className: 'premium-btn btn-sm',
+                        text: 'Terima Cabang',
+                        style: { padding: '3px 8px', fontSize: '11px' }
+                    });
+                    btnRec.addEventListener('click', () => confirmTransferReceipt(t.transfer_id));
+                    actTd.appendChild(btnRec);
+                } else {
+                    actTd.appendChild(createDomEl('span', { text: 'Diterima', style: { color: 'var(--green)', fontSize: '11px' } }));
+                }
                 const tr = createDomEl('tr', {
                     children: [
                         createDomEl('td', { children: [createDomEl('strong', { text: t.transfer_id })] }),
@@ -9319,7 +9399,8 @@ async function renderSprint4Tables() {
                         createDomEl('td', { children: [createDomEl('span', { className: 'badge secondary', text: t.transfer_type || '-' })] }),
                         createDomEl('td', { text: `${t.from_branch || 'CENTER'} -> ${t.to_branch || '-'}` }),
                         createDomEl('td', { text: formatRupiah(t.shipping_insurance_idr || 0) }),
-                        createDomEl('td', { children: [createDomEl('span', { className: 'badge warning', text: t.status || 'IN_TRANSIT' })] })
+                        createDomEl('td', { children: [createDomEl('span', { className: t.status === 'RECEIVED' ? 'badge success' : 'badge warning', text: t.status || 'IN_TRANSIT' })] }),
+                        actTd
                     ]
                 });
                 frag.appendChild(tr);
@@ -9395,6 +9476,7 @@ async function showPosOrderModal() {
     document.getElementById('pos-total').value = '';
     document.getElementById('pos-addon').value = '0';
     document.getElementById('pos-affiliator').value = '';
+    if (document.getElementById('pos-email')) document.getElementById('pos-email').value = '';
     document.getElementById('pos-order-modal')?.classList.remove('hidden');
 }
 window.showPosOrderModal = showPosOrderModal;
@@ -9406,6 +9488,7 @@ async function submitPosOrder() {
     const totalIdr = parseFloat(document.getElementById('pos-total')?.value) || 0;
     const addonIdr = parseFloat(document.getElementById('pos-addon')?.value) || 0;
     const affCode = document.getElementById('pos-affiliator')?.value.trim() || '';
+    const custEmail = document.getElementById('pos-email')?.value.trim() || '';
 
     if (totalIdr <= 0) {
         showToast('Total tagihan POS harus > 0.', 'warning');
@@ -9425,6 +9508,9 @@ async function submitPosOrder() {
         paid_idr: Math.round(totalIdr),
         status: 'PAID',
         cashier_username: actor,
+        customer_email: custEmail,
+        tracking_token: 'TRK-' + Math.random().toString(36).slice(2, 10).toUpperCase(),
+        portal_base_url: window.location.origin + window.location.pathname,
         items: [{ sku_barcode: sku, item_name: sku || orderType, qty: 1, unit_price_idr: Math.round(totalIdr - addonIdr), addon_packaging_idr: Math.round(addonIdr), subtotal_idr: Math.round(totalIdr) }]
     };
     await saveLocalData('sales_orders_pos', payload);
@@ -9439,6 +9525,7 @@ window.submitPosOrder = submitPosOrder;
 function showB2bInvoiceModal() {
     document.getElementById('b2b-partner').value = '';
     document.getElementById('b2b-total').value = '';
+    if (document.getElementById('b2b-email')) document.getElementById('b2b-email').value = '';
     document.getElementById('b2b-invoice-modal')?.classList.remove('hidden');
 }
 window.showB2bInvoiceModal = showB2bInvoiceModal;
@@ -9448,12 +9535,13 @@ async function submitB2bInvoice() {
     const partner = document.getElementById('b2b-partner')?.value.trim();
     const total = parseFloat(document.getElementById('b2b-total')?.value) || 0;
     const due = document.getElementById('b2b-due')?.value || '';
+    const partnerEmail = document.getElementById('b2b-email')?.value.trim() || '';
     if (!partner || total <= 0) {
         showToast('Mitra B2B dan total faktur wajib diisi.', 'warning');
         return;
     }
     const actor = State.currentUser ? State.currentUser.username : 'admin';
-    const payload = { invoice_id: `B2B-${Date.now()}`, date: new Date().toISOString(), partner_id: partner, invoice_type: invType, due_date: due, total_idr: Math.round(total), paid_idr: 0, status: 'OPEN', created_by: actor, items: [] };
+    const payload = { invoice_id: `B2B-${Date.now()}`, date: new Date().toISOString(), partner_id: partner, invoice_type: invType, due_date: due, total_idr: Math.round(total), paid_idr: 0, status: 'OPEN', partner_email: partnerEmail, tracking_token: 'TRK-' + Math.random().toString(36).slice(2, 10).toUpperCase(), portal_base_url: window.location.origin + window.location.pathname, created_by: actor, items: [] };
     await saveLocalData('b2b_invoices', payload);
     await queueSyncTask('SAVE_B2B_INVOICE', payload);
     document.getElementById('b2b-invoice-modal')?.classList.add('hidden');
@@ -9908,6 +9996,398 @@ function bindQuickTableFilter(inputId, tableSelectors) {
 function bindAllQuickTableFilters() {
     bindQuickTableFilter('search-acc-ledger', ['#table-acc-journal-lines']);
     bindQuickTableFilter('search-pos-b2b', ['#table-finished-skus', '#table-pos-b2b-buyback']);
-    bindQuickTableFilter('search-prod-enterprise', ['#table-casting-trees', '#table-qa-qc-inspections', '#table-spk-routing', '#table-spk-stones']);
+    bindQuickTableFilter('search-prod-enterprise', ['#table-work-orders', '#table-casting-trees', '#table-qa-qc-inspections', '#table-spk-routing', '#table-spk-stones']);
     bindQuickTableFilter('search-stock-transfers', ['#table-stock-transfers']);
 }
+
+// ==========================================================================
+// 22. SPRINT 5: WORK ORDERS, QR SCANNER, LABEL TAG QR & 2-WAY PORTAL TRACKING
+// ==========================================================================
+
+function generateQrDataUrl(text) {
+    if (!text || typeof qrcode !== 'function') return '';
+    try {
+        const qr = qrcode(0, 'M');
+        qr.addData(String(text));
+        qr.make();
+        return qr.createDataURL(4, 2);
+    } catch (e) {
+        return '';
+    }
+}
+window.generateQrDataUrl = generateQrDataUrl;
+
+function showWorkOrderModal() {
+    const modelSel = document.getElementById('wo-model-id');
+    if (modelSel) {
+        const models = State.masterData.master_product_models || [];
+        const frag = document.createDocumentFragment();
+        const customOpt = createDomEl('option', { text: '-- Desain Custom / Non-Katalog --' });
+        customOpt.value = 'CUSTOM';
+        frag.appendChild(customOpt);
+        models.forEach((m) => {
+            const opt = createDomEl('option', { text: `${m.model_code || m.id} - ${m.name}` });
+            opt.value = m.id;
+            frag.appendChild(opt);
+        });
+        modelSel.replaceChildren(frag);
+    }
+    const metSel = document.getElementById('wo-metal-id');
+    if (metSel) {
+        const frag = document.createDocumentFragment();
+        (State.masterData.metals || []).forEach((m) => {
+            const opt = createDomEl('option', { text: `${m.name} (${m.id})` });
+            opt.value = m.id;
+            frag.appendChild(opt);
+        });
+        metSel.replaceChildren(frag);
+    }
+    document.getElementById('wo-source-id').value = '';
+    document.getElementById('wo-size').value = '';
+    document.getElementById('wo-weight').value = '';
+    document.getElementById('work-order-modal')?.classList.remove('hidden');
+}
+window.showWorkOrderModal = showWorkOrderModal;
+
+async function submitWorkOrder() {
+    const orderType = document.getElementById('wo-order-type')?.value || 'PRE_ORDER';
+    const path = document.getElementById('wo-path')?.value || 'CASTING';
+    const sourceId = document.getElementById('wo-source-id')?.value.trim() || '';
+    const modelId = document.getElementById('wo-model-id')?.value || 'CUSTOM';
+    const metalId = document.getElementById('wo-metal-id')?.value || '';
+    const ringSize = document.getElementById('wo-size')?.value.trim() || '-';
+    const targetWeight = parseFloat(document.getElementById('wo-weight')?.value) || 0;
+
+    if (!metalId || targetWeight <= 0) {
+        showToast('Logam dan target berat (> 0 gr) wajib diisi.', 'warning');
+        return;
+    }
+
+    const actor = State.currentUser ? State.currentUser.username : 'admin';
+    const payload = {
+        wo_id: `WO-${Date.now()}`,
+        order_type: orderType,
+        source_order_id: sourceId,
+        model_id: modelId,
+        metal_id: metalId,
+        ring_size: ringSize,
+        production_path: path,
+        target_weight_gr: Math.round(targetWeight * 1000) / 1000,
+        status: 'OPEN',
+        created_by: actor,
+        created_at: new Date().toISOString()
+    };
+
+    await saveLocalData('work_orders', payload);
+    await queueSyncTask('SAVE_WORK_ORDER', payload);
+    document.getElementById('work-order-modal')?.classList.add('hidden');
+    showToast(`Work Order ${payload.wo_id} (${orderType} / ${path}) diterbitkan.`, 'success');
+    await renderSprint3ProductionTables();
+    runBackgroundSync();
+}
+window.submitWorkOrder = submitWorkOrder;
+
+async function registerSkuFromQa(woId) {
+    const wos = (await getLocalData('work_orders')) || [];
+    const wo = wos.find((w) => w.wo_id === woId);
+    showFinishedSkuModal();
+    if (wo) {
+        document.getElementById('fsku-model').value = wo.model_id || woId;
+        if (wo.metal_id) document.getElementById('fsku-metal').value = wo.metal_id;
+        if (wo.target_weight_gr) document.getElementById('fsku-weight').value = wo.target_weight_gr;
+        await calculateDynamicSkuPrice();
+    } else {
+        document.getElementById('fsku-model').value = woId;
+    }
+}
+window.registerSkuFromQa = registerSkuFromQa;
+
+async function confirmTransferReceipt(transferId) {
+    const transfers = (await getLocalData('stock_transfers')) || [];
+    const trf = transfers.find((t) => t.transfer_id === transferId);
+    if (!trf) return;
+
+    trf.status = 'RECEIVED';
+    await saveLocalData('stock_transfers', trf);
+
+    const skus = (await getLocalData('finished_goods_skus')) || [];
+    for (const it of (trf.items || [])) {
+        const match = skus.find((s) => s.sku_barcode === it.sku_barcode);
+        if (match) {
+            match.status = 'AVAILABLE';
+            if (trf.to_branch) match.branch_id = trf.to_branch;
+            await saveLocalData('finished_goods_skus', match);
+        }
+    }
+
+    const actor = State.currentUser ? State.currentUser.username : 'branch';
+    await queueSyncTask('CONFIRM_TRANSFER_RECEIPT', { transfer_id: transferId, to_branch: trf.to_branch, received_by: actor });
+    showToast(`Transfer ${transferId} dikonfirmasi diterima di ${trf.to_branch}!`, 'success');
+    await renderSprint4Tables();
+    runBackgroundSync();
+}
+window.confirmTransferReceipt = confirmTransferReceipt;
+
+async function printLabelSku(skuBarcode) {
+    const skus = (await getLocalData('finished_goods_skus')) || [];
+    const sku = skus.find((s) => s.sku_barcode === skuBarcode);
+    if (!sku) {
+        showToast('Data SKU tidak ditemukan.', 'error');
+        return;
+    }
+    const qrUrl = generateQrDataUrl(sku.sku_barcode);
+    const htmlContent = `
+    <!DOCTYPE html>
+    <html>
+    <head>
+        <title>Label Produk - ${sku.sku_barcode}</title>
+        <style>
+            @page { size: 60mm 30mm; margin: 2mm; }
+            body { font-family: Arial, sans-serif; margin: 0; padding: 4px; font-size: 10px; color: #1a202c; }
+            .tag { display: flex; align-items: center; gap: 8px; border: 1px solid #cbd5e0; border-radius: 4px; padding: 4px 6px; }
+            .qr img { width: 54px; height: 54px; display: block; }
+            .info .brand { font-weight: bold; font-size: 9px; color: #b7791f; letter-spacing: 0.5px; }
+            .info .code { font-weight: bold; font-size: 11px; margin: 2px 0; }
+            .info .meta { font-size: 9.5px; color: #4a5568; }
+            .info .price { font-weight: bold; font-size: 11px; margin-top: 2px; color: #1a202c; }
+        </style>
+    </head>
+    <body onload="window.print(); setTimeout(() => window.close(), 800);">
+        <div class="tag">
+            <div class="qr">${qrUrl ? `<img src="${qrUrl}" alt="QR">` : ''}</div>
+            <div class="info">
+                <div class="brand">SOVIA JEWELRY</div>
+                <div class="code">${sku.sku_barcode}</div>
+                <div class="meta">${sku.model_id || '-'} | ${(parseFloat(sku.weight_gr) || 0).toFixed(3)} gr</div>
+                <div class="price">${formatRupiah(sku.locked_price_idr || 0)}</div>
+            </div>
+        </div>
+    </body>
+    </html>
+    `;
+    const win = window.open('', '_blank', 'width=320,height=200');
+    if (win) {
+        win.document.open();
+        win.document.write(htmlContent);
+        win.document.close();
+    }
+}
+window.printLabelSku = printLabelSku;
+
+let activeHtml5QrScanner = null;
+async function openQrScannerForInput(targetInputId) {
+    const modal = document.getElementById('qr-scanner-modal');
+    const statusEl = document.getElementById('qr-scanner-status');
+    if (!modal) return;
+    modal.classList.remove('hidden');
+
+    if (typeof Html5Qrcode === 'undefined') {
+        if (statusEl) statusEl.textContent = 'Library kamera QR tidak tersedia saat offline tanpa cache. Silakan ketik atau gunakan USB scanner.';
+        return;
+    }
+
+    try {
+        if (activeHtml5QrScanner) {
+            await activeHtml5QrScanner.stop().catch(() => { /* ignore stop error */ });
+        }
+        activeHtml5QrScanner = new Html5Qrcode('qr-reader-container');
+        if (statusEl) statusEl.textContent = 'Membuka kamera perangkat...';
+        await activeHtml5QrScanner.start(
+            { facingMode: 'environment' },
+            { fps: 10, qrbox: { width: 220, height: 220 } },
+            (decodedText) => {
+                const inp = document.getElementById(targetInputId);
+                if (inp) {
+                    inp.value = decodedText.trim();
+                    inp.dispatchEvent(new Event('change', { bubbles: true }));
+                }
+                showToast(`QR Terbaca: ${decodedText}`, 'success');
+                closeQrScannerModal();
+            },
+            () => { /* scan frame miss */ }
+        );
+        if (statusEl) statusEl.textContent = 'Kamera aktif — arahkan ke QR Code.';
+    } catch (err) {
+        if (statusEl) statusEl.textContent = 'Kamera tidak dapat diakses (' + (err.message || err) + ').';
+    }
+}
+window.openQrScannerForInput = openQrScannerForInput;
+
+async function closeQrScannerModal() {
+    if (activeHtml5QrScanner) {
+        await activeHtml5QrScanner.stop().catch(() => { /* ignore */ });
+        activeHtml5QrScanner = null;
+    }
+    document.getElementById('qr-scanner-modal')?.classList.add('hidden');
+}
+window.closeQrScannerModal = closeQrScannerModal;
+
+function buildTrackingUrlForTx(tx) {
+    if (!tx) return '';
+    const base = window.location.origin + window.location.pathname;
+    const tok = tx.tracking_token || '';
+    return `${base}?track=${encodeURIComponent(tx.repair_number)}&token=${encodeURIComponent(tok)}`;
+}
+
+async function sendTrackingViaWa() {
+    const repNum = document.getElementById('sales-detail-modal')?.dataset.repairNumber;
+    if (!repNum) return;
+    const txs = (await getLocalData('repair_transactions')) || [];
+    const tx = txs.find((t) => t.repair_number === repNum);
+    if (!tx) return;
+
+    const url = buildTrackingUrlForTx(tx);
+    const cleanPhone = String(tx.customer_phone || '').replace(/[^0-9]/g, '').replace(/^0/, '62');
+    const msg = `Halo Kak ${tx.customer_name || ''},\nBerikut tautan Portal Tracking 2-Arah Sovia Jewelry untuk pesanan *${tx.repair_number}*:\n${url}\n\nKakak dapat memantau progres produksi, memvalidasi desain Render 3D / foto produk jadi, dan cek resi pengiriman melalui link di atas.`;
+    window.open(`https://wa.me/${cleanPhone}?text=${encodeURIComponent(msg)}`, '_blank');
+}
+window.sendTrackingViaWa = sendTrackingViaWa;
+
+async function copyTrackingLink() {
+    const repNum = document.getElementById('sales-detail-modal')?.dataset.repairNumber;
+    if (!repNum) return;
+    const txs = (await getLocalData('repair_transactions')) || [];
+    const tx = txs.find((t) => t.repair_number === repNum);
+    if (!tx) return;
+    const url = buildTrackingUrlForTx(tx);
+    if (navigator.clipboard) {
+        await navigator.clipboard.writeText(url);
+        showToast('Link Tracking 2-Arah berhasil disalin!', 'success');
+    } else {
+        prompt('Salin link tracking berikut:', url);
+    }
+}
+window.copyTrackingLink = copyTrackingLink;
+
+const PublicTrackState = { docId: '', token: '' };
+
+async function openPublicTrackingPortal(docId, token) {
+    PublicTrackState.docId = docId;
+    PublicTrackState.token = token;
+    document.querySelectorAll('.view-section').forEach((el) => el.classList.add('hidden'));
+    document.getElementById('public-tracking-view')?.classList.remove('hidden');
+    document.getElementById('pub-doc-id-badge').textContent = docId;
+
+    let data = null;
+    if (navigator.onLine && CONFIG.GAS_API_URL) {
+        try {
+            const url = `${CONFIG.GAS_API_URL}?action=PUBLIC_TRACK&doc=${encodeURIComponent(docId)}&token=${encodeURIComponent(token)}&t=${Date.now()}`;
+            const resp = await fetch(url);
+            const res = await resp.json();
+            if (res && res.status === 'success') data = res.data;
+        } catch (e) {
+            /* fallback ke cache lokal */
+        }
+    }
+
+    if (!data) {
+        const repairs = (await getLocalData('repair_transactions')) || [];
+        const localMatch = repairs.find((r) => r.repair_number === docId && (!r.tracking_token || r.tracking_token === token));
+        if (localMatch) data = { ...localMatch, doc_type: 'REPAIR_CUSTOM', doc_id: localMatch.repair_number };
+    }
+
+    const loadEl = document.getElementById('pub-track-loading');
+    const contentEl = document.getElementById('pub-track-content');
+    if (!data) {
+        if (loadEl) loadEl.textContent = 'Data tracking tidak ditemukan atau token tidak valid.';
+        return;
+    }
+
+    if (loadEl) loadEl.classList.add('hidden');
+    if (contentEl) contentEl.classList.remove('hidden');
+
+    document.getElementById('pub-cust-name').textContent = data.customer_name || '-';
+    document.getElementById('pub-order-date').textContent = formatSimpleDate(data.date);
+    document.getElementById('pub-deadline').textContent = formatSimpleDate(data.deadline || '-');
+    document.getElementById('pub-prod-status').textContent = data.production_status || 'Active';
+
+    const specsEl = document.getElementById('pub-ring-specs');
+    if (specsEl) {
+        const parts = [];
+        if (data.cowok_active) parts.push(`Cincin 1: ${data.cowok_material || '-'} (Size ${data.cowok_size || '-'})`);
+        if (data.cewek_active) parts.push(`Cincin 2: ${data.cewek_material || '-'} (Size ${data.cewek_size || '-'})`);
+        specsEl.textContent = parts.length ? parts.join(' | ') : `Tipe Order: ${data.order_type || data.doc_type}`;
+    }
+
+    const stepsEl = document.getElementById('pub-timeline-steps');
+    if (stepsEl) {
+        const steps = [
+            { lbl: '1. Order Masuk', done: true },
+            { lbl: '2. Render 3D', done: Boolean(data.render_cowok_url || data.render_cewek_url || data.render_model_url) },
+            { lbl: '3. Produksi & QA', done: data.qa_status === 'Passed' || data.production_status === 'Completed' },
+            { lbl: '4. Realpict Jadi', done: Boolean(data.realpict_url) },
+            { lbl: '5. Pengiriman', done: Boolean(data.logistic_receipt_no || data.logistic_status === 'Shipped') }
+        ];
+        const frag = document.createDocumentFragment();
+        steps.forEach((st) => {
+            const box = createDomEl('div', {
+                style: {
+                    padding: '8px',
+                    borderRadius: '6px',
+                    textAlign: 'center',
+                    fontSize: '11.5px',
+                    fontWeight: '600',
+                    border: st.done ? '1px solid var(--green)' : '1px solid var(--border-color)',
+                    background: st.done ? 'rgba(40,167,69,0.08)' : 'transparent',
+                    color: st.done ? 'var(--green)' : 'var(--text-muted)'
+                },
+                text: st.lbl
+            });
+            frag.appendChild(box);
+        });
+        stepsEl.replaceChildren(frag);
+    }
+
+    const rUrls = [data.render_cowok_url, data.render_cewek_url, data.render_model_url].filter(Boolean);
+    const renderSec = document.getElementById('pub-render-section');
+    if (renderSec && rUrls.length > 0) {
+        renderSec.classList.remove('hidden');
+        document.getElementById('pub-render-status').textContent = data.render_approval || 'Menunggu Validasi';
+        const imgBox = document.getElementById('pub-render-images');
+        const frag = document.createDocumentFragment();
+        rUrls.forEach((u) => {
+            const img = createDomEl('img', { style: { width: '130px', height: '130px', objectFit: 'cover', borderRadius: '6px', border: '1px solid var(--border-color)' } });
+            img.src = resolveImageUrl(u);
+            frag.appendChild(img);
+        });
+        imgBox.replaceChildren(frag);
+    }
+
+    const rpSec = document.getElementById('pub-realpict-section');
+    if (rpSec && data.realpict_url) {
+        rpSec.classList.remove('hidden');
+        document.getElementById('pub-realpict-status').textContent = data.realpict_approval || 'Menunggu Konfirmasi';
+        const img = createDomEl('img', { style: { width: '160px', height: '160px', objectFit: 'cover', borderRadius: '6px', border: '1px solid var(--border-color)' } });
+        img.src = resolveImageUrl(data.realpict_url);
+        document.getElementById('pub-realpict-images').replaceChildren(img);
+    }
+
+    const shipInfo = document.getElementById('pub-shipping-info');
+    if (shipInfo) {
+        shipInfo.textContent = data.logistic_receipt_no
+            ? `Dikirim — No. Resi: ${data.logistic_receipt_no} (${data.logistic_status || 'Shipped'})`
+            : (data.logistic_status || 'Menunggu penyelesaian produksi.');
+    }
+}
+window.openPublicTrackingPortal = openPublicTrackingPortal;
+
+async function submitPublicAction(actionType) {
+    const comment = document.getElementById('pub-render-comment')?.value.trim() || '';
+    if (actionType === 'REJECT_RENDER' && !comment) {
+        showToast('Mohon tulis catatan revisi untuk desainer terlebih dahulu.', 'warning');
+        return;
+    }
+    const ok = await pushDataToGAS('PUBLIC_TRACK_ACTION', {
+        doc_id: PublicTrackState.docId,
+        token: PublicTrackState.token,
+        action_type: actionType,
+        comment
+    });
+    if (ok) {
+        showToast('Respons validasi Anda berhasil dikirim ke tim Sovia Jewelry!', 'success');
+        await openPublicTrackingPortal(PublicTrackState.docId, PublicTrackState.token);
+    } else {
+        showToast('Gagal mengirim respons ke server. Pastikan koneksi internet aktif.', 'error');
+    }
+}
+window.submitPublicAction = submitPublicAction;

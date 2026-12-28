@@ -21,6 +21,9 @@
         <!-- Main Style Sheet -->
         <link rel="preload" href="styles.css" as="style" />
         <link rel="stylesheet" href="styles.css" />
+        <!-- QR Code Generator & Camera QR Scanner -->
+        <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js" defer></script>
+        <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js" defer></script>
     </head>
     <body class="light-theme">
         <!-- Loading Overlay -->
@@ -161,6 +164,62 @@
                             <span>Masuk Sistem <i class="fa-solid fa-sign-in-alt"></i></span>
                         </button>
                     </form>
+                </div>
+            </div>
+        </div>
+
+        <!-- ==================== VIEW 2B: PUBLIC 2-WAY TRACKING PORTAL ==================== -->
+        <div id="public-tracking-view" class="view-section hidden" style="padding: 25px 15px; max-width: 780px; margin: 0 auto;">
+            <div class="premium-card" style="padding: 24px;">
+                <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:2px solid var(--gold); padding-bottom:12px; margin-bottom:18px; flex-wrap:wrap; gap:10px;">
+                    <div>
+                        <h2 style="margin:0; color:var(--gold);"><i class="fa-solid fa-gem"></i> SOVIA JEWELRY — PORTAL TRACKING PESANAN</h2>
+                        <p style="margin:4px 0 0 0; font-size:12.5px; color:var(--text-muted);">Pantau progres pengerjaan, validasi Render 3D &amp; foto produk jadi secara langsung 2 arah.</p>
+                    </div>
+                    <span class="badge info" id="pub-doc-id-badge">-</span>
+                </div>
+
+                <div id="pub-track-loading" style="text-align:center; padding:30px; color:var(--text-muted);">
+                    Memuat data tracking pesanan...
+                </div>
+
+                <div id="pub-track-content" class="hidden">
+                    <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); gap:12px; background:rgba(197,168,92,0.06); padding:12px; border-radius:8px; margin-bottom:18px; font-size:12.5px;">
+                        <div>Pelanggan / Mitra: <strong id="pub-cust-name">-</strong></div>
+                        <div>Tanggal Order: <strong id="pub-order-date">-</strong></div>
+                        <div>Target Selesai: <strong id="pub-deadline">-</strong></div>
+                        <div>Status Produksi: <strong id="pub-prod-status">-</strong></div>
+                    </div>
+
+                    <div id="pub-ring-specs" style="font-size:12.5px; margin-bottom:18px; padding:10px 12px; border:1px solid var(--border-color); border-radius:8px;"></div>
+
+                    <!-- Timeline 5 Tahap -->
+                    <h4 style="margin:0 0 10px 0;"><i class="fa-solid fa-timeline"></i> Progres Pengerjaan</h4>
+                    <div id="pub-timeline-steps" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(120px, 1fr)); gap:8px; margin-bottom:20px;"></div>
+
+                    <!-- Validasi Render 3D 2-Arah -->
+                    <div id="pub-render-section" class="hidden" style="border:1px solid var(--border-color); border-radius:8px; padding:14px; margin-bottom:16px;">
+                        <h4 style="margin:0 0 8px 0;"><i class="fa-solid fa-cube"></i> Validasi Desain Render 3D (<span id="pub-render-status">-</span>)</h4>
+                        <div id="pub-render-images" style="display:flex; gap:12px; flex-wrap:wrap; margin-bottom:12px;"></div>
+                        <textarea id="pub-render-comment" placeholder="Tulis catatan revisi atau masukan untuk desainer di sini..." style="width:100%; min-height:55px; padding:8px; border-radius:6px; border:1px solid var(--border-color); margin-bottom:8px; box-sizing:border-box;"></textarea>
+                        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                            <button type="button" class="premium-btn" onclick="submitPublicAction('APPROVE_RENDER')"><i class="fa-solid fa-check"></i> Setujui Desain Render</button>
+                            <button type="button" class="premium-btn btn-sec" onclick="submitPublicAction('REJECT_RENDER')"><i class="fa-solid fa-pen-to-square"></i> Minta Revisi Render</button>
+                        </div>
+                    </div>
+
+                    <!-- Validasi Realpict Produk Jadi 2-Arah -->
+                    <div id="pub-realpict-section" class="hidden" style="border:1px solid var(--border-color); border-radius:8px; padding:14px; margin-bottom:16px;">
+                        <h4 style="margin:0 0 8px 0;"><i class="fa-solid fa-camera"></i> Validasi Foto Produk Jadi / Realpict (<span id="pub-realpict-status">-</span>)</h4>
+                        <div id="pub-realpict-images" style="display:flex; gap:12px; flex-wrap:wrap; margin-bottom:12px;"></div>
+                        <button type="button" class="premium-btn" onclick="submitPublicAction('APPROVE_REALPICT')"><i class="fa-solid fa-check-double"></i> Konfirmasi Produk Jadi Sesuai</button>
+                    </div>
+
+                    <!-- Info Pengiriman -->
+                    <div id="pub-shipping-section" style="background:rgba(0,0,0,0.02); border:1px dashed var(--border-color); border-radius:8px; padding:12px; font-size:12.5px;">
+                        <strong><i class="fa-solid fa-truck-fast"></i> Informasi Pengiriman:</strong>
+                        <span id="pub-shipping-info">Menunggu penyelesaian produksi.</span>
+                    </div>
                 </div>
             </div>
         </div>
@@ -567,6 +626,12 @@
                                         >
                                         <input type="tel" id="cust-phone" required placeholder="08xxxxxxxxxx" />
                                     </div>
+                                </div>
+                                <div class="form-group">
+                                    <label for="cust-email"
+                                        ><i class="fa-regular fa-envelope"></i> Email Customer / B2B (Opsional — untuk Kirim Link Tracking Otomatis)</label
+                                    >
+                                    <input type="email" id="cust-email" placeholder="contoh@email.com" />
                                 </div>
                                 <div class="form-row-two">
                                     <div class="form-group">
@@ -1154,6 +1219,7 @@
                                                     <th>HPP Final</th>
                                                     <th>Harga Kunci</th>
                                                     <th>Status</th>
+                                                    <th style="width:95px; text-align:center;">Label QR</th>
                                                 </tr>
                                             </thead>
                                             <tbody></tbody>
@@ -1715,7 +1781,10 @@
                             <p style="font-size: 13px; color: var(--text-muted)">Manajemen pohon cor masal, perpindahan antar-stasiun tukang, aturan susut dinamis, dan inspeksi QA/QC (<code>PASSED</code> / <code>FAIL_MICRO</code> / <code>FAIL_MACRO</code> <code>-R1</code>).</p>
                         </div>
                         <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-                            <button class="premium-btn font-compact" onclick="showCastingTreeModal()">
+                            <button class="premium-btn font-compact" onclick="showWorkOrderModal()">
+                                <i class="fa-solid fa-clipboard-list"></i> Buat Work Order (PO / Restock)
+                            </button>
+                            <button class="premium-btn btn-sec font-compact" onclick="showCastingTreeModal()">
                                 <i class="fa-solid fa-tree"></i> Catat Pohon Cor
                             </button>
                             <button class="premium-btn btn-sec font-compact" onclick="showSpkRoutingModal()">
@@ -1731,9 +1800,27 @@
                     </div>
 
                     <div style="display:flex; justify-content:space-between; align-items:center; margin: 0 0 8px 0; flex-wrap:wrap; gap:8px;">
-                        <h4 style="margin: 0; font-size: 13.5px;"><i class="fa-solid fa-tree"></i> Riwayat Pohon Cor (Casting Trees)</h4>
+                        <h4 style="margin: 0; font-size: 13.5px;"><i class="fa-solid fa-clipboard-list"></i> Daftar Work Order Baru (<code>PO Handmade</code>, <code>PO Casting</code>, <code>PO B2B</code>, <code>Restock</code>)</h4>
                         <input type="text" id="search-prod-enterprise" placeholder="Cari WO / Pohon Cor / Batu..." style="padding: 6px 10px; border-radius: 6px; border: 1px solid var(--border-color); font-size: 12px; width: 230px;" />
                     </div>
+                    <div class="table-scroll-container" style="margin-bottom: 20px;">
+                        <table class="premium-table font-compact" id="table-work-orders">
+                            <thead>
+                                <tr>
+                                    <th>ID Work Order</th>
+                                    <th>Tipe Order</th>
+                                    <th>Ref Order / PO</th>
+                                    <th>Jalur Produksi</th>
+                                    <th>Logam &amp; Size</th>
+                                    <th>Target (gr)</th>
+                                    <th>Status</th>
+                                </tr>
+                            </thead>
+                            <tbody></tbody>
+                        </table>
+                    </div>
+
+                    <h4 style="margin: 0 0 8px 0; font-size: 13.5px;"><i class="fa-solid fa-tree"></i> Riwayat Pohon Cor (Casting Trees)</h4>
                     <div class="table-scroll-container" style="margin-bottom: 20px;">
                         <table class="premium-table font-compact" id="table-casting-trees">
                             <thead>
@@ -1764,6 +1851,7 @@
                                     <th>SPK Rework (-R1)</th>
                                     <th>Catatan</th>
                                     <th>Inspektor</th>
+                                    <th style="width:115px; text-align:center;">Aksi</th>
                                 </tr>
                             </thead>
                             <tbody></tbody>
@@ -1936,6 +2024,7 @@
                                                     <th>Dari &rarr; Ke</th>
                                                     <th>Asuransi (6-1701)</th>
                                                     <th>Status</th>
+                                                    <th style="width:120px; text-align:center;">Aksi</th>
                                                 </tr>
                                             </thead>
                                             <tbody></tbody>
@@ -3325,7 +3414,15 @@
                         </div>
                     </div>
                 </div>
-                <div class="modal-footer">
+                <div class="modal-footer" style="display:flex; justify-content:space-between; flex-wrap:wrap; gap:8px;">
+                    <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                        <button type="button" class="premium-btn btn-sm" style="background:#25D366; border-color:#25D366;" onclick="sendTrackingViaWa()">
+                            <i class="fa-brands fa-whatsapp"></i> Kirim Link Tracking (WA)
+                        </button>
+                        <button type="button" class="premium-btn btn-sec btn-sm" onclick="copyTrackingLink()">
+                            <i class="fa-regular fa-copy"></i> Salin Link Tracking 2-Arah
+                        </button>
+                    </div>
                     <button class="premium-btn btn-sec" id="btn-close-sales-detail-modal-footer">Tutup Detail</button>
                 </div>
             </div>
@@ -3348,7 +3445,10 @@
                     </div>
                     <div class="form-group">
                         <label for="vm-lot-id">ID Lot (Pilih lot aktif saat OUT, kosongkan untuk lot baru saat IN)</label>
-                        <input type="text" id="vm-lot-id" list="dl-active-vault-lots" placeholder="Pilih / Ketik ID Lot (misal: LOT-2026-001)" />
+                        <div style="display:flex; gap:6px;">
+                            <input type="text" id="vm-lot-id" list="dl-active-vault-lots" placeholder="Pilih / Ketik ID Lot (misal: LOT-2026-001)" style="flex:1;" />
+                            <button type="button" class="premium-btn btn-sec btn-sm" onclick="openQrScannerForInput('vm-lot-id')" title="Scan QR Lot"><i class="fa-solid fa-qrcode"></i></button>
+                        </div>
                         <datalist id="dl-active-vault-lots"></datalist>
                     </div>
                     <div class="form-group">
@@ -3463,7 +3563,10 @@
                 <div class="modal-body">
                     <div class="form-group">
                         <label for="qq-wo-id">Nomor Work Order / Repair</label>
-                        <input type="text" id="qq-wo-id" list="dl-active-wo-list" placeholder="Pilih / ketik No. Repair atau WO..." />
+                        <div style="display:flex; gap:6px;">
+                            <input type="text" id="qq-wo-id" list="dl-active-wo-list" placeholder="Pilih / ketik No. Repair atau WO..." style="flex:1;" />
+                            <button type="button" class="premium-btn btn-sec btn-sm" onclick="openQrScannerForInput('qq-wo-id')" title="Scan QR SPK/WO"><i class="fa-solid fa-qrcode"></i></button>
+                        </div>
                     </div>
                     <div class="form-group" style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
                         <div>
@@ -3547,7 +3650,10 @@
                         </div>
                         <div>
                             <label for="pos-sku">Barcode SKU (Opsional - Auto-Fill Harga)</label>
-                            <input type="text" id="pos-sku" list="dl-sku-available" placeholder="Scan / Pilih SKU tersedia" />
+                            <div style="display:flex; gap:6px;">
+                                <input type="text" id="pos-sku" list="dl-sku-available" placeholder="Scan / Pilih SKU tersedia" style="flex:1;" />
+                                <button type="button" class="premium-btn btn-sec btn-sm" onclick="openQrScannerForInput('pos-sku')" title="Scan QR SKU"><i class="fa-solid fa-qrcode"></i></button>
+                            </div>
                             <datalist id="dl-sku-available"></datalist>
                         </div>
                     </div>
@@ -3561,9 +3667,15 @@
                             <input type="number" id="pos-addon" step="1000" min="0" value="0" />
                         </div>
                     </div>
-                    <div class="form-group">
-                        <label for="pos-affiliator">Kode Affiliator (Opsional, 6-1103)</label>
-                        <input type="text" id="pos-affiliator" placeholder="Misal: AFF-01" />
+                    <div class="form-group" style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+                        <div>
+                            <label for="pos-affiliator">Kode Affiliator (Opsional, 6-1103)</label>
+                            <input type="text" id="pos-affiliator" placeholder="Misal: AFF-01" />
+                        </div>
+                        <div>
+                            <label for="pos-email">Email Customer (Opsional - Auto Tracking)</label>
+                            <input type="email" id="pos-email" placeholder="customer@email.com" />
+                        </div>
                     </div>
                 </div>
                 <div class="modal-footer">
@@ -3601,6 +3713,10 @@
                             <input type="date" id="b2b-due" />
                         </div>
                     </div>
+                    <div class="form-group">
+                        <label for="b2b-email">Email Mitra B2B (Opsional - Auto Kirim Faktur &amp; Link Tracking)</label>
+                        <input type="email" id="b2b-email" placeholder="finance@mitra.com" />
+                    </div>
                 </div>
                 <div class="modal-footer">
                     <button class="premium-btn btn-sec" onclick="document.getElementById('b2b-invoice-modal').classList.add('hidden')">Batal</button>
@@ -3623,7 +3739,10 @@
                         </div>
                         <div>
                             <label for="bb-sku">Barcode SKU (Auto-Fill Berat &amp; Nilai)</label>
-                            <input type="text" id="bb-sku" list="dl-sku-sold" placeholder="Scan / Pilih SKU terjual" />
+                            <div style="display:flex; gap:6px;">
+                                <input type="text" id="bb-sku" list="dl-sku-sold" placeholder="Scan / Pilih SKU terjual" style="flex:1;" />
+                                <button type="button" class="premium-btn btn-sec btn-sm" onclick="openQrScannerForInput('bb-sku')" title="Scan QR SKU"><i class="fa-solid fa-qrcode"></i></button>
+                            </div>
                             <datalist id="dl-sku-sold"></datalist>
                         </div>
                     </div>
@@ -3713,7 +3832,10 @@
                 <div class="modal-body">
                     <div class="form-group">
                         <label for="rt-wo-id">Nomor Work Order / Repair</label>
-                        <input type="text" id="rt-wo-id" list="dl-active-wo-list" placeholder="Pilih / ketik No. Repair atau WO..." />
+                        <div style="display:flex; gap:6px;">
+                            <input type="text" id="rt-wo-id" list="dl-active-wo-list" placeholder="Pilih / ketik No. Repair atau WO..." style="flex:1;" />
+                            <button type="button" class="premium-btn btn-sec btn-sm" onclick="openQrScannerForInput('rt-wo-id')" title="Scan QR SPK/WO"><i class="fa-solid fa-qrcode"></i></button>
+                        </div>
                         <datalist id="dl-active-wo-list"></datalist>
                     </div>
                     <div class="form-group" style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
@@ -3820,7 +3942,10 @@
                 <div class="modal-body">
                     <div class="form-group">
                         <label for="stn-wo-id">Nomor Work Order / Repair</label>
-                        <input type="text" id="stn-wo-id" list="dl-active-wo-list" placeholder="Pilih / ketik No. Repair atau WO..." />
+                        <div style="display:flex; gap:6px;">
+                            <input type="text" id="stn-wo-id" list="dl-active-wo-list" placeholder="Pilih / ketik No. Repair atau WO..." style="flex:1;" />
+                            <button type="button" class="premium-btn btn-sec btn-sm" onclick="openQrScannerForInput('stn-wo-id')" title="Scan QR SPK/WO"><i class="fa-solid fa-qrcode"></i></button>
+                        </div>
                     </div>
                     <div class="form-group">
                         <label for="stn-gem-id">Jenis Batu Permata</label>
@@ -3925,7 +4050,10 @@
                     <div class="form-group" style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
                         <div>
                             <label for="trf-sku">Barcode SKU Barang Jadi</label>
-                            <input type="text" id="trf-sku" list="dl-sku-available" placeholder="Pilih / Scan SKU" />
+                            <div style="display:flex; gap:6px;">
+                                <input type="text" id="trf-sku" list="dl-sku-available" placeholder="Pilih / Scan SKU" style="flex:1;" />
+                                <button type="button" class="premium-btn btn-sec btn-sm" onclick="openQrScannerForInput('trf-sku')" title="Scan QR SKU"><i class="fa-solid fa-qrcode"></i></button>
+                            </div>
                         </div>
                         <div>
                             <label for="trf-ins">Asuransi Pengiriman 6-1701 (Rp)</label>
@@ -3936,6 +4064,79 @@
                 <div class="modal-footer">
                     <button class="premium-btn btn-sec" onclick="document.getElementById('stock-transfer-modal').classList.add('hidden')">Batal</button>
                     <button class="premium-btn" onclick="submitStockTransfer()">Terbitkan Surat Transfer</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- 6J. WORK ORDER MODAL (SPRINT 5) & CAMERA QR SCANNER MODAL -->
+        <div id="work-order-modal" class="modal-overlay hidden">
+            <div class="modal-card modal-small">
+                <div class="modal-header">
+                    <h2><i class="fa-solid fa-clipboard-list"></i> Buat Work Order (PO / Restock)</h2>
+                    <button class="modal-close-btn" onclick="document.getElementById('work-order-modal').classList.add('hidden')">&times;</button>
+                </div>
+                <div class="modal-body">
+                    <div class="form-group" style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+                        <div>
+                            <label for="wo-order-type">Tipe Proyek Order</label>
+                            <select id="wo-order-type">
+                                <option value="PRE_ORDER">PRE_ORDER (PO Customer)</option>
+                                <option value="PRE_ORDER_B2B">PRE_ORDER_B2B (PO Mitra B2B)</option>
+                                <option value="READY_STOCK">RESTOCK_READY_STOCK (Stok Gudang)</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label for="wo-path">Jalur Produksi</label>
+                            <select id="wo-path">
+                                <option value="CASTING">CASTING (Cor Pohon)</option>
+                                <option value="HANDMADE">HANDMADE (Plat/Kawat 1-2111)</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="form-group" style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+                        <div>
+                            <label for="wo-source-id">Ref Order / Faktur (Opsional)</label>
+                            <input type="text" id="wo-source-id" placeholder="Misal: POS-... / B2B-..." />
+                        </div>
+                        <div>
+                            <label for="wo-model-id">Model / Desain</label>
+                            <select id="wo-model-id"></select>
+                        </div>
+                    </div>
+                    <div class="form-group" style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:8px;">
+                        <div>
+                            <label for="wo-metal-id">Logam</label>
+                            <select id="wo-metal-id"></select>
+                        </div>
+                        <div>
+                            <label for="wo-size">Ring Size</label>
+                            <input type="text" id="wo-size" placeholder="Misal: 14" />
+                        </div>
+                        <div>
+                            <label for="wo-weight">Target (gr)</label>
+                            <input type="number" id="wo-weight" step="0.001" min="0" placeholder="3.500" />
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button class="premium-btn btn-sec" onclick="document.getElementById('work-order-modal').classList.add('hidden')">Batal</button>
+                    <button class="premium-btn" onclick="submitWorkOrder()">Terbitkan Work Order</button>
+                </div>
+            </div>
+        </div>
+
+        <div id="qr-scanner-modal" class="modal-overlay hidden">
+            <div class="modal-card modal-small">
+                <div class="modal-header">
+                    <h2><i class="fa-solid fa-qrcode"></i> Scan QR Code via Kamera</h2>
+                    <button class="modal-close-btn" onclick="closeQrScannerModal()">&times;</button>
+                </div>
+                <div class="modal-body" style="text-align:center;">
+                    <div id="qr-reader-container" style="width:100%; min-height:240px; border-radius:8px; overflow:hidden; background:#111; margin-bottom:10px;"></div>
+                    <p id="qr-scanner-status" style="font-size:12px; color:var(--text-muted); margin:0;">Arahkan kamera ke QR Code pada SPK, Surat Jalan, atau Label SKU.</p>
+                </div>
+                <div class="modal-footer">
+                    <button class="premium-btn btn-sec" onclick="closeQrScannerModal()">Tutup Kamera</button>
                 </div>
             </div>
         </div>
