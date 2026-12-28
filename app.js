@@ -8833,6 +8833,33 @@ async function renderSprint3ProductionTables() {
         }
     }
 
+    // 2B. Spk Routing Logs
+    const rtBody = document.querySelector('#table-spk-routing tbody');
+    if (rtBody) {
+        const routes = (await getLocalData('spk_routing_logs')) || [];
+        if (routes.length === 0) {
+            renderEmptyTableRow(rtBody, 8, 'Belum ada log perpindahan stasiun.');
+        } else {
+            const frag = document.createDocumentFragment();
+            routes.slice().reverse().forEach((r) => {
+                const tr = createDomEl('tr', {
+                    children: [
+                        createDomEl('td', { children: [createDomEl('strong', { text: r.route_id })] }),
+                        createDomEl('td', { children: [createDomEl('strong', { text: r.wo_id || '-' })] }),
+                        createDomEl('td', { children: [createDomEl('span', { className: 'badge secondary', text: r.station_name || '-' })] }),
+                        createDomEl('td', { text: r.craftsman_id || '-' }),
+                        createDomEl('td', { text: `${(parseFloat(r.weight_in_gr) || 0).toFixed(3)} gr` }),
+                        createDomEl('td', { text: `${(parseFloat(r.weight_out_gr) || 0).toFixed(3)} gr` }),
+                        createDomEl('td', { text: `${(parseFloat(r.scrap_returned_gr) || 0).toFixed(3)} gr` }),
+                        createDomEl('td', { children: [createDomEl('span', { className: r.is_rework ? 'badge warning' : 'badge success', text: r.is_rework ? 'REWORK' : 'NORMAL' })] })
+                    ]
+                });
+                frag.appendChild(tr);
+            });
+            rtBody.replaceChildren(frag);
+        }
+    }
+
     // 3. Master Shrinkage Rules
     const shrBody = document.querySelector('#table-shrinkage-rules tbody');
     if (shrBody) {
@@ -9276,3 +9303,114 @@ async function submitHrPayroll() {
     runBackgroundSync();
 }
 window.submitHrPayroll = submitHrPayroll;
+
+function showSpkRoutingModal() {
+    const sel = document.getElementById('rt-craftsman');
+    if (sel) {
+        const frag = document.createDocumentFragment();
+        (State.masterData.workshops || []).forEach((w) => {
+            const opt = createDomEl('option', { text: `${w.name} (${w.id})` });
+            opt.value = w.id;
+            frag.appendChild(opt);
+        });
+        sel.replaceChildren(frag);
+    }
+    document.getElementById('rt-wo-id').value = '';
+    document.getElementById('rt-in').value = '';
+    document.getElementById('rt-out').value = '';
+    document.getElementById('rt-scrap').value = '0';
+    const chk = document.getElementById('rt-is-rework');
+    if (chk) chk.checked = false;
+    document.getElementById('spk-routing-modal')?.classList.remove('hidden');
+}
+window.showSpkRoutingModal = showSpkRoutingModal;
+
+async function submitSpkRouting() {
+    const woId = document.getElementById('rt-wo-id')?.value.trim();
+    const station = document.getElementById('rt-station')?.value || 'BENCH_FILING';
+    const craftsman = document.getElementById('rt-craftsman')?.value || '';
+    const wIn = parseFloat(document.getElementById('rt-in')?.value) || 0;
+    const wOut = parseFloat(document.getElementById('rt-out')?.value) || 0;
+    const wScrap = parseFloat(document.getElementById('rt-scrap')?.value) || 0;
+    const isRework = Boolean(document.getElementById('rt-is-rework')?.checked);
+
+    if (!woId || wIn <= 0) {
+        showToast('Nomor Work Order dan berat masuk (> 0) wajib diisi.', 'warning');
+        return;
+    }
+    const actor = State.currentUser ? State.currentUser.username : 'admin';
+    const payload = {
+        route_id: `RTE-${Date.now()}`,
+        wo_id: woId,
+        station_name: station,
+        craftsman_id: craftsman,
+        weight_in_gr: Math.round(wIn * 1000) / 1000,
+        weight_out_gr: Math.round(wOut * 1000) / 1000,
+        scrap_returned_gr: Math.round(wScrap * 1000) / 1000,
+        is_rework: isRework,
+        logged_at: new Date().toISOString(),
+        logged_by: actor
+    };
+    await saveLocalData('spk_routing_logs', payload);
+    await queueSyncTask('SAVE_SPK_ROUTING', payload);
+    document.getElementById('spk-routing-modal')?.classList.add('hidden');
+    showToast(`Routing ${woId} @ ${station} dicatat.`, 'success');
+    await renderSprint3ProductionTables();
+    runBackgroundSync();
+}
+window.submitSpkRouting = submitSpkRouting;
+
+function showFinishedSkuModal() {
+    const sel = document.getElementById('fsku-metal');
+    if (sel) {
+        const frag = document.createDocumentFragment();
+        (State.masterData.metals || []).forEach((m) => {
+            const opt = createDomEl('option', { text: `${m.name} (${m.id})` });
+            opt.value = m.id;
+            frag.appendChild(opt);
+        });
+        sel.replaceChildren(frag);
+    }
+    document.getElementById('fsku-barcode').value = '';
+    document.getElementById('fsku-model').value = '';
+    document.getElementById('fsku-weight').value = '';
+    document.getElementById('fsku-hpp').value = '0';
+    document.getElementById('fsku-price').value = '';
+    document.getElementById('finished-sku-modal')?.classList.remove('hidden');
+}
+window.showFinishedSkuModal = showFinishedSkuModal;
+
+async function submitFinishedSku() {
+    const skuInput = document.getElementById('fsku-barcode')?.value.trim();
+    const metalId = document.getElementById('fsku-metal')?.value || '';
+    const modelId = document.getElementById('fsku-model')?.value.trim() || '-';
+    const weightGr = parseFloat(document.getElementById('fsku-weight')?.value) || 0;
+    const hppFinal = parseFloat(document.getElementById('fsku-hpp')?.value) || 0;
+    const lockedPrice = parseFloat(document.getElementById('fsku-price')?.value) || 0;
+
+    if (!metalId || weightGr <= 0 || lockedPrice <= 0) {
+        showToast('Logam, berat jadi (> 0), dan harga jual wajib diisi.', 'warning');
+        return;
+    }
+    const actor = State.currentUser ? State.currentUser.username : 'admin';
+    const branchId = State.currentUser ? State.currentUser.store_code : 'CENTER';
+    const payload = {
+        sku_barcode: skuInput || `SKU-${Date.now()}`,
+        model_id: modelId,
+        metal_id: metalId,
+        branch_id: branchId,
+        status: 'AVAILABLE',
+        weight_gr: Math.round(weightGr * 1000) / 1000,
+        hpp_final_idr: Math.round(hppFinal),
+        locked_price_idr: Math.round(lockedPrice),
+        created_by: actor,
+        created_at: new Date().toISOString()
+    };
+    await saveLocalData('finished_goods_skus', payload);
+    await queueSyncTask('SAVE_FINISHED_SKU', payload);
+    document.getElementById('finished-sku-modal')?.classList.add('hidden');
+    showToast(`Barcode SKU ${payload.sku_barcode} terdaftar (AVAILABLE).`, 'success');
+    await renderSprint4Tables();
+    runBackgroundSync();
+}
+window.submitFinishedSku = submitFinishedSku;

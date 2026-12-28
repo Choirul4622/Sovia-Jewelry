@@ -1107,6 +1107,9 @@
                                             <button type="button" class="premium-btn btn-sec font-compact" onclick="showDailyRateModal()">
                                                 <i class="fa-solid fa-chart-line"></i> Update Kurs Harian
                                             </button>
+                                            <button type="button" class="premium-btn btn-sec font-compact" onclick="showFinishedSkuModal()">
+                                                <i class="fa-solid fa-barcode"></i> Daftar Barcode SKU
+                                            </button>
                                             <button type="button" class="premium-btn font-compact" onclick="showPosOrderModal()">
                                                 <i class="fa-solid fa-receipt"></i> Transaksi POS Kasir
                                             </button>
@@ -1706,8 +1709,6 @@
                             </div>
                         </div>
                     </div>
-                </div>
-            </div>
 
             <!-- Sub-tab 5: Sprint 3 Enterprise Production (Casting Trees, Routing, Stone Usage & QA/QC) -->
             <div class="admin-tab-pane" id="tab-prod-enterprise">
@@ -1715,11 +1716,14 @@
                     <div class="section-card-toolbar" style="margin-bottom: 15px; flex-wrap: wrap; gap: 10px;">
                         <div>
                             <h3 style="margin-bottom: 4px"><i class="fa-solid fa-diagram-project"></i> Pohon Cor (Casting Trees), Routing Stasiun &amp; QA/QC Rework</h3>
-                            <p style="font-size: 13px; color: var(--text-muted)">Manajemen pohon cor masal, pemakaian batu permata, aturan susut dinamis, dan inspeksi QA/QC (<code>PASSED</code> / <code>FAIL_MICRO</code> / <code>FAIL_MACRO</code> <code>-R1</code>).</p>
+                            <p style="font-size: 13px; color: var(--text-muted)">Manajemen pohon cor masal, perpindahan antar-stasiun tukang, aturan susut dinamis, dan inspeksi QA/QC (<code>PASSED</code> / <code>FAIL_MICRO</code> / <code>FAIL_MACRO</code> <code>-R1</code>).</p>
                         </div>
                         <div style="display: flex; gap: 8px; flex-wrap: wrap;">
                             <button class="premium-btn font-compact" onclick="showCastingTreeModal()">
                                 <i class="fa-solid fa-tree"></i> Catat Pohon Cor
+                            </button>
+                            <button class="premium-btn btn-sec font-compact" onclick="showSpkRoutingModal()">
+                                <i class="fa-solid fa-route"></i> Catat Routing Stasiun
                             </button>
                             <button class="premium-btn btn-sec font-compact" onclick="showQaQcModal()">
                                 <i class="fa-solid fa-microscope"></i> Input Inspeksi QA/QC
@@ -1764,6 +1768,25 @@
                         </table>
                     </div>
 
+                    <h4 style="margin: 0 0 8px 0; font-size: 13.5px;"><i class="fa-solid fa-route"></i> Log Routing Antar-Stasiun &amp; Tukang (<code>spk_routing_logs</code>)</h4>
+                    <div class="table-scroll-container" style="margin-bottom: 20px;">
+                        <table class="premium-table font-compact" id="table-spk-routing">
+                            <thead>
+                                <tr>
+                                    <th>ID Route</th>
+                                    <th>Work Order</th>
+                                    <th>Stasiun</th>
+                                    <th>Pengrajin</th>
+                                    <th>Masuk (gr)</th>
+                                    <th>Keluar (gr)</th>
+                                    <th>Scrap (gr)</th>
+                                    <th>Rework</th>
+                                </tr>
+                            </thead>
+                            <tbody></tbody>
+                        </table>
+                    </div>
+
                     <h4 style="margin: 0 0 8px 0; font-size: 13.5px;"><i class="fa-solid fa-sliders"></i> Master Aturan Susut &amp; Kalibrasi (<code>master_shrinkage_rules</code>)</h4>
                     <div class="table-scroll-container">
                         <table class="premium-table font-compact" id="table-shrinkage-rules">
@@ -1780,6 +1803,8 @@
                             <tbody></tbody>
                         </table>
                     </div>
+                </div>
+            </div>
                 </div>
             </div>
 
@@ -3611,6 +3636,104 @@
                 <div class="modal-footer">
                     <button class="premium-btn btn-sec" onclick="document.getElementById('hr-payroll-modal').classList.add('hidden')">Batal</button>
                     <button class="premium-btn" onclick="submitHrPayroll()">Simpan &amp; Jurnal Payroll</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- 6G. SPK ROUTING & FINISHED SKU MODALS -->
+        <div id="spk-routing-modal" class="modal-overlay hidden">
+            <div class="modal-card modal-small">
+                <div class="modal-header">
+                    <h2><i class="fa-solid fa-route"></i> Catat Routing Antar-Stasiun</h2>
+                    <button class="modal-close-btn" onclick="document.getElementById('spk-routing-modal').classList.add('hidden')">&times;</button>
+                </div>
+                <div class="modal-body">
+                    <div class="form-group">
+                        <label for="rt-wo-id">Nomor Work Order / Repair</label>
+                        <input type="text" id="rt-wo-id" placeholder="Misal: REP-BEK-... atau WO-..." />
+                    </div>
+                    <div class="form-group" style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+                        <div>
+                            <label for="rt-station">Stasiun Kerja</label>
+                            <select id="rt-station">
+                                <option value="CASTING_PREP">CASTING_PREP (Cor)</option>
+                                <option value="BENCH_FILING">BENCH_FILING (Kikir/Rakit)</option>
+                                <option value="STONE_SETTING">STONE_SETTING (Pasang Batu)</option>
+                                <option value="POLISHING">POLISHING (Poles/Finishing)</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label for="rt-craftsman">Pengrajin / Workshop</label>
+                            <select id="rt-craftsman"></select>
+                        </div>
+                    </div>
+                    <div class="form-group" style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:8px;">
+                        <div>
+                            <label for="rt-in">Masuk (gr)</label>
+                            <input type="number" id="rt-in" step="0.001" min="0" placeholder="0.000" />
+                        </div>
+                        <div>
+                            <label for="rt-out">Keluar (gr)</label>
+                            <input type="number" id="rt-out" step="0.001" min="0" placeholder="0.000" />
+                        </div>
+                        <div>
+                            <label for="rt-scrap">Scrap (gr)</label>
+                            <input type="number" id="rt-scrap" step="0.001" min="0" value="0" placeholder="0.000" />
+                        </div>
+                    </div>
+                    <div class="form-group" style="display:flex; align-items:center; gap:8px;">
+                        <input type="checkbox" id="rt-is-rework" style="width:auto;" />
+                        <label for="rt-is-rework" style="margin:0;">Tandai sebagai Rework</label>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button class="premium-btn btn-sec" onclick="document.getElementById('spk-routing-modal').classList.add('hidden')">Batal</button>
+                    <button class="premium-btn" onclick="submitSpkRouting()">Simpan Routing</button>
+                </div>
+            </div>
+        </div>
+
+        <div id="finished-sku-modal" class="modal-overlay hidden">
+            <div class="modal-card modal-small">
+                <div class="modal-header">
+                    <h2><i class="fa-solid fa-barcode"></i> Daftar Barcode Barang Jadi (SKU)</h2>
+                    <button class="modal-close-btn" onclick="document.getElementById('finished-sku-modal').classList.add('hidden')">&times;</button>
+                </div>
+                <div class="modal-body">
+                    <div class="form-group" style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+                        <div>
+                            <label for="fsku-barcode">Barcode SKU</label>
+                            <input type="text" id="fsku-barcode" placeholder="Kosongkan = Auto" />
+                        </div>
+                        <div>
+                            <label for="fsku-metal">Logam</label>
+                            <select id="fsku-metal"></select>
+                        </div>
+                    </div>
+                    <div class="form-group" style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+                        <div>
+                            <label for="fsku-model">Model / Deskripsi</label>
+                            <input type="text" id="fsku-model" placeholder="Misal: SOL-CLASSIC-01" />
+                        </div>
+                        <div>
+                            <label for="fsku-weight">Berat Jadi (gr)</label>
+                            <input type="number" id="fsku-weight" step="0.001" min="0" placeholder="0.000" />
+                        </div>
+                    </div>
+                    <div class="form-group" style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+                        <div>
+                            <label for="fsku-hpp">HPP Final (Rp)</label>
+                            <input type="number" id="fsku-hpp" step="1000" min="0" value="0" />
+                        </div>
+                        <div>
+                            <label for="fsku-price">Harga Jual Kunci (Rp)</label>
+                            <input type="number" id="fsku-price" step="1000" min="0" />
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button class="premium-btn btn-sec" onclick="document.getElementById('finished-sku-modal').classList.add('hidden')">Batal</button>
+                    <button class="premium-btn" onclick="submitFinishedSku()">Simpan Barcode SKU</button>
                 </div>
             </div>
         </div>
