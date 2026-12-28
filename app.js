@@ -745,6 +745,9 @@ function handleLogin(username, password) {
 
         showToast('Login berhasil! Selamat bekerja.', 'success');
         showMainApp();
+        if (navigator.onLine && CONFIG.GAS_API_URL) {
+            pullDataFromServer();
+        }
         return true;
     } else {
         showToast('Username atau password salah!', 'error');
@@ -769,6 +772,45 @@ function hasHppAccess(user = State.currentUser) {
     if (!user) return false;
     if (user.can_view_hpp === true || String(user.can_view_hpp).toUpperCase() === 'TRUE') return true;
     return ['Admin', 'OWNER_SUPER', 'FINANCE_ACC', 'Accounting'].includes(user.role);
+}
+
+function getAllowedPanelsForRole(role) {
+    if (['Admin', 'OWNER_SUPER'].includes(role)) {
+        return ['dashboard-panel', 'sales-panel', 'accounting-panel', 'production-panel', 'logistic-panel', 'chat-panel', 'admin-panel'];
+    }
+    if (['Accounting', 'FINANCE_ACC'].includes(role)) {
+        return ['dashboard-panel', 'accounting-panel', 'sales-panel', 'logistic-panel', 'chat-panel'];
+    }
+    if (['Production', 'HEAD_PROD', 'PROD_ADMIN'].includes(role)) {
+        return ['dashboard-panel', 'production-panel', 'chat-panel'];
+    }
+    if (['Logistic', 'VAULT_LOGISTIC'].includes(role)) {
+        return ['dashboard-panel', 'logistic-panel', 'chat-panel'];
+    }
+    // Sales / POS_CASHIER / BRANCH_MGR
+    return ['dashboard-panel', 'sales-panel', 'chat-panel'];
+}
+
+function applySidebarRbac(user = State.currentUser) {
+    if (!user) return;
+    const allowed = getAllowedPanelsForRole(user.role);
+    document.querySelectorAll('.sidebar-menu .menu-item').forEach((item) => {
+        const target = item.dataset.target;
+        item.style.display = allowed.includes(target) ? 'flex' : 'none';
+    });
+    // Hide orphan sidebar group labels when all items under that group are hidden
+    document.querySelectorAll('.sidebar-menu .sidebar-group-label').forEach((lbl) => {
+        let hasVisible = false;
+        let next = lbl.nextElementSibling;
+        while (next && !next.classList.contains('sidebar-group-label')) {
+            if (next.classList.contains('menu-item') && next.style.display !== 'none') {
+                hasVisible = true;
+                break;
+            }
+            next = next.nextElementSibling;
+        }
+        lbl.style.display = hasVisible ? '' : 'none';
+    });
 }
 
 // Verifies Admin Credentials in overlay modal (does not destroy current sales session)
@@ -810,13 +852,9 @@ async function showMainApp() {
     }
     document.getElementById('user-display-role').textContent = `${State.currentUser.role} (${storeText})`;
 
-    // Enforce role-based access to Admin navbar button
-    const adminBtn = document.getElementById('menu-item-admin');
-    if (isAdminOrOwner(State.currentUser)) {
-        adminBtn.style.display = 'flex';
-    } else {
-        adminBtn.style.display = 'none';
-    }
+    // Enforce role-based access to sidebar panels (Blueprint v3.1 RBAC)
+    applySidebarRbac(State.currentUser);
+    bindAllQuickTableFilters();
 
     // Default Greeting
     document.getElementById('dashboard-user-greeting').textContent = State.currentUser.username;
@@ -832,6 +870,10 @@ async function showMainApp() {
 }
 
 function switchPanel(panelId, subTabId = null) {
+    if (State.currentUser && !getAllowedPanelsForRole(State.currentUser.role).includes(panelId)) {
+        showToast('Akses panel dibatasi sesuai role akun Anda.', 'warning');
+        panelId = 'dashboard-panel';
+    }
     State.currentPanel = panelId;
 
     // Update navbar active item
@@ -4042,6 +4084,21 @@ async function showCRUDModal(storeName, key = null, type = 'ADD') {
                 <label for="c-store-phone">No. Handphone (WA Toko)</label>
                 <input type="tel" id="c-store-phone" placeholder="E.g., 6281xxxxxx" value="${record ? record.phone : ''}" required>
             </div>
+            <div class="form-group" style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+                <div>
+                    <label for="c-store-type">Tipe Entitas (Blueprint v3.1)</label>
+                    <${'sel' + 'ect'} id="c-store-type">
+                        <option value="RETAIL_BRANCH" ${!record || record.entity_type === 'RETAIL_BRANCH' ? 'selected' : ''}>RETAIL_BRANCH (Cabang Retail)</option>
+                        <option value="CENTER_VAULT" ${record && record.entity_type === 'CENTER_VAULT' ? 'selected' : ''}>CENTER_VAULT (Pusat / Brankas)</option>
+                        <option value="B2B_OUTRIGHT" ${record && record.entity_type === 'B2B_OUTRIGHT' ? 'selected' : ''}>B2B_OUTRIGHT (Mitra B2B Putus)</option>
+                        <option value="B2B_CONSIGN" ${record && record.entity_type === 'B2B_CONSIGN' ? 'selected' : ''}>B2B_CONSIGN (Mitra Konsinyasi)</option>
+                    </${'sel' + 'ect'}>
+                </div>
+                <div>
+                    <label for="c-store-limit">Plafon Kredit B2B (Rp)</label>
+                    <input type="number" id="c-store-limit" min="0" value="${record && record.credit_limit_idr ? record.credit_limit_idr : 0}">
+                </div>
+            </div>
         `;
     }
     // 3. Catalog CRUD fields
@@ -4143,6 +4200,19 @@ async function showCRUDModal(storeName, key = null, type = 'ADD') {
             <div class="form-group">
                 <label for="c-wks-modal-cw">Modal Repair Cewek (Rp)</label>
                 <input type="number" id="c-wks-modal-cw" value="${record ? record.modal_repair_cewek : ''}" required>
+            </div>
+            <div class="form-group" style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+                <div>
+                    <label for="c-wks-type">Tipe Pengrajin</label>
+                    <${'sel' + 'ect'} id="c-wks-type">
+                        <option value="INTERNAL_STAFF" ${!record || record.craftsman_type === 'INTERNAL_STAFF' ? 'selected' : ''}>INTERNAL_STAFF (Tukang Internal)</option>
+                        <option value="EXTERNAL_SUBCON" ${record && record.craftsman_type === 'EXTERNAL_SUBCON' ? 'selected' : ''}>EXTERNAL_SUBCON (Makloon Eksternal)</option>
+                    </${'sel' + 'ect'}>
+                </div>
+                <div>
+                    <label for="c-wks-deposit">Deposit Jaminan (Rp)</label>
+                    <input type="number" id="c-wks-deposit" min="0" value="${record && record.security_deposit_idr ? record.security_deposit_idr : 0}">
+                </div>
             </div>
         `;
     }
@@ -4344,7 +4414,9 @@ async function executeCRUDSubmit() {
             code: document.getElementById('c-store-code').value.trim().toUpperCase(),
             name: document.getElementById('c-store-name').value.trim(),
             address: document.getElementById('c-store-addr').value.trim(),
-            phone: document.getElementById('c-store-phone').value.trim()
+            phone: document.getElementById('c-store-phone').value.trim(),
+            entity_type: document.getElementById('c-store-type')?.value || 'RETAIL_BRANCH',
+            credit_limit_idr: parseFloat(document.getElementById('c-store-limit')?.value) || 0
         };
     } else if (storeName === 'master_catalog') {
         payloadObj = {
@@ -4375,7 +4447,9 @@ async function executeCRUDSubmit() {
             phone: document.getElementById('c-wks-phone').value.trim(),
             address: document.getElementById('c-wks-addr').value.trim(),
             modal_repair_cowok: parseFloat(document.getElementById('c-wks-modal-cwk').value) || 0,
-            modal_repair_cewek: parseFloat(document.getElementById('c-wks-modal-cw').value) || 0
+            modal_repair_cewek: parseFloat(document.getElementById('c-wks-modal-cw').value) || 0,
+            craftsman_type: document.getElementById('c-wks-type')?.value || 'INTERNAL_STAFF',
+            security_deposit_idr: parseFloat(document.getElementById('c-wks-deposit')?.value) || 0
         };
     } else if (storeName === 'master_cities') {
         payloadObj = {
@@ -8619,15 +8693,42 @@ async function renderSprint2VaultTables() {
 }
 window.renderSprint2VaultTables = renderSprint2VaultTables;
 
-function showVaultMutationModal() {
+async function showVaultMutationModal() {
     const sel = document.getElementById('vm-item-id');
     if (sel) {
         const raws = State.masterData.rawmaterials || [];
         const frag = document.createDocumentFragment();
         raws.forEach((r) => {
-            frag.appendChild(createDomEl('option', { text: `[${r.id}] ${r.name}` })).value = r.id;
+            const opt = createDomEl('option', { text: `[${r.id}] ${r.name}` });
+            opt.value = r.id;
+            frag.appendChild(opt);
         });
         sel.replaceChildren(frag);
+    }
+    const lotDl = document.getElementById('dl-active-vault-lots');
+    const lots = (await getLocalData('vault_inventory_lots')) || [];
+    if (lotDl) {
+        const dlFrag = document.createDocumentFragment();
+        lots.filter((l) => l.status === 'ACTIVE' && (parseFloat(l.remaining_weight_gr) || 0) > 0).forEach((l) => {
+            const opt = createDomEl('option', { text: `${l.metal_or_gem_id} | Sisa ${(parseFloat(l.remaining_weight_gr) || 0).toFixed(3)}gr` });
+            opt.value = l.lot_id;
+            dlFrag.appendChild(opt);
+        });
+        lotDl.replaceChildren(dlFrag);
+    }
+    const lotInput = document.getElementById('vm-lot-id');
+    if (lotInput && !lotInput.dataset.boundAutoFill) {
+        lotInput.dataset.boundAutoFill = '1';
+        lotInput.addEventListener('change', async () => {
+            const allLots = (await getLocalData('vault_inventory_lots')) || [];
+            const match = allLots.find((x) => x.lot_id === lotInput.value.trim());
+            if (match) {
+                const itemSel = document.getElementById('vm-item-id');
+                if (itemSel && match.metal_or_gem_id) itemSel.value = match.metal_or_gem_id;
+                const hppInp = document.getElementById('vm-hpp');
+                if (hppInp && match.hpp_per_gram) hppInp.value = match.hpp_per_gram;
+            }
+        });
     }
     document.getElementById('vm-lot-id').value = '';
     document.getElementById('vm-weight').value = '';
@@ -8860,6 +8961,34 @@ async function renderSprint3ProductionTables() {
         }
     }
 
+    // 2C. Spk Stone Usages
+    const stnBody = document.querySelector('#table-spk-stones tbody');
+    if (stnBody) {
+        const usages = (await getLocalData('spk_stone_usages')) || [];
+        if (usages.length === 0) {
+            renderEmptyTableRow(stnBody, 7, 'Belum ada catatan pemakaian batu permata.');
+        } else {
+            const gems = State.masterData.master_gemstones || [];
+            const frag = document.createDocumentFragment();
+            usages.slice().reverse().forEach((u) => {
+                const g = gems.find((x) => x.id === u.gemstone_id);
+                const tr = createDomEl('tr', {
+                    children: [
+                        createDomEl('td', { children: [createDomEl('strong', { text: u.usage_id })] }),
+                        createDomEl('td', { children: [createDomEl('strong', { text: u.wo_id || '-' })] }),
+                        createDomEl('td', { text: g ? g.name : u.gemstone_id || '-' }),
+                        createDomEl('td', { text: `${u.qty_issued || 0} pcs / ${(parseFloat(u.carat_issued) || 0).toFixed(3)} ct` }),
+                        createDomEl('td', { text: `${u.qty_set || 0} pcs`, style: { color: 'var(--green)', fontWeight: '600' } }),
+                        createDomEl('td', { text: `${u.qty_broken || 0} pcs`, style: { color: (u.qty_broken || 0) > 0 ? 'var(--red)' : 'var(--text-muted)' } }),
+                        createDomEl('td', { text: u.notes || '-' })
+                    ]
+                });
+                frag.appendChild(tr);
+            });
+            stnBody.replaceChildren(frag);
+        }
+    }
+
     // 3. Master Shrinkage Rules
     const shrBody = document.querySelector('#table-shrinkage-rules tbody');
     if (shrBody) {
@@ -8887,7 +9016,26 @@ async function renderSprint3ProductionTables() {
 }
 window.renderSprint3ProductionTables = renderSprint3ProductionTables;
 
-function showCastingTreeModal() {
+async function populateActiveWoDatalist() {
+    const dl = document.getElementById('dl-active-wo-list');
+    if (!dl) return;
+    const txs = (await getLocalData('repair_transactions')) || [];
+    const wos = (await getLocalData('work_orders')) || [];
+    const frag = document.createDocumentFragment();
+    txs.slice(-100).reverse().forEach((t) => {
+        const opt = createDomEl('option', { text: `${t.customer_name || '-'} (${t.production_status || t.status || 'Aktif'})` });
+        opt.value = t.repair_number;
+        frag.appendChild(opt);
+    });
+    wos.slice(-50).reverse().forEach((w) => {
+        const opt = createDomEl('option', { text: `WO: ${w.model_id || '-'} (${w.status || 'OPEN'})` });
+        opt.value = w.wo_id;
+        frag.appendChild(opt);
+    });
+    dl.replaceChildren(frag);
+}
+
+async function showCastingTreeModal() {
     const sel = document.getElementById('ct-metal-id');
     if (sel) {
         const metals = State.masterData.metals || [];
@@ -8898,6 +9046,29 @@ function showCastingTreeModal() {
             frag.appendChild(opt);
         });
         sel.replaceChildren(frag);
+    }
+    const chkBox = document.getElementById('ct-wo-checklist');
+    if (chkBox) {
+        const txs = (await getLocalData('repair_transactions')) || [];
+        const activeList = txs.filter((t) => String(t.production_status) !== 'Completed').slice(-30).reverse();
+        if (activeList.length === 0) {
+            chkBox.replaceChildren(createDomEl('div', { text: 'Tidak ada SPK aktif.', style: { color: 'var(--text-muted)' } }));
+        } else {
+            const frag = document.createDocumentFragment();
+            activeList.forEach((t) => {
+                const cb = createDomEl('input', { className: 'ct-wo-cb' });
+                cb.type = 'checkbox';
+                cb.value = t.repair_number;
+                cb.style.width = 'auto';
+                cb.style.marginRight = '6px';
+                const lbl = createDomEl('label', {
+                    style: { display: 'flex', alignItems: 'center', marginBottom: '4px', fontWeight: 'normal', cursor: 'pointer' },
+                    children: [cb, document.createTextNode(`${t.repair_number} — ${t.customer_name || '-'}`)]
+                });
+                frag.appendChild(lbl);
+            });
+            chkBox.replaceChildren(frag);
+        }
     }
     document.getElementById('ct-wax-gram').value = '';
     document.getElementById('ct-poured-gram').value = '';
@@ -8917,6 +9088,13 @@ async function submitCastingTree() {
         return;
     }
 
+    const selectedItems = Array.from(document.querySelectorAll('.ct-wo-cb:checked')).map((cb) => ({
+        wo_id: cb.value,
+        allocated_weight_gr: 0,
+        cut_weight_gr: 0,
+        status: 'CASTED'
+    }));
+
     const lossGr = Math.round(Math.max(0, pouredGr - sprueGr) * 1000) / 1000;
     const actor = State.currentUser ? State.currentUser.username : 'admin';
     const payload = {
@@ -8929,7 +9107,7 @@ async function submitCastingTree() {
         loss_gr: lossGr,
         status: 'CASTED',
         recorded_by: actor,
-        items: []
+        items: selectedItems
     };
 
     await saveLocalData('casting_trees', payload);
@@ -8941,7 +9119,8 @@ async function submitCastingTree() {
 }
 window.submitCastingTree = submitCastingTree;
 
-function showQaQcModal() {
+async function showQaQcModal() {
+    await populateActiveWoDatalist();
     document.getElementById('qq-wo-id').value = '';
     document.getElementById('qq-notes').value = '';
     document.getElementById('qa-qc-inspection-modal')?.classList.remove('hidden');
@@ -9123,6 +9302,31 @@ async function renderSprint4Tables() {
             astBody.replaceChildren(frag);
         }
     }
+
+    // 5. Stock Transfers (Antar-Cabang & Konsinyasi)
+    const trfBody = document.querySelector('#table-stock-transfers tbody');
+    if (trfBody) {
+        const transfers = (await getLocalData('stock_transfers')) || [];
+        if (transfers.length === 0) {
+            renderEmptyTableRow(trfBody, 6, 'Belum ada surat transfer stok antar-cabang.');
+        } else {
+            const frag = document.createDocumentFragment();
+            transfers.slice().reverse().forEach((t) => {
+                const tr = createDomEl('tr', {
+                    children: [
+                        createDomEl('td', { children: [createDomEl('strong', { text: t.transfer_id })] }),
+                        createDomEl('td', { text: t.date ? new Date(t.date).toLocaleDateString('id-ID') : '-' }),
+                        createDomEl('td', { children: [createDomEl('span', { className: 'badge secondary', text: t.transfer_type || '-' })] }),
+                        createDomEl('td', { text: `${t.from_branch || 'CENTER'} -> ${t.to_branch || '-'}` }),
+                        createDomEl('td', { text: formatRupiah(t.shipping_insurance_idr || 0) }),
+                        createDomEl('td', { children: [createDomEl('span', { className: 'badge warning', text: t.status || 'IN_TRANSIT' })] })
+                    ]
+                });
+                frag.appendChild(tr);
+            });
+            trfBody.replaceChildren(frag);
+        }
+    }
 }
 window.renderSprint4Tables = renderSprint4Tables;
 
@@ -9162,7 +9366,30 @@ async function submitDailyRate() {
 }
 window.submitDailyRate = submitDailyRate;
 
-function showPosOrderModal() {
+async function showPosOrderModal() {
+    const skus = (await getLocalData('finished_goods_skus')) || [];
+    const dl = document.getElementById('dl-sku-available');
+    if (dl) {
+        const frag = document.createDocumentFragment();
+        skus.filter((s) => s.status === 'AVAILABLE').forEach((s) => {
+            const opt = createDomEl('option', { text: `${s.model_id || ''} | ${s.weight_gr}gr | ${formatRupiah(s.locked_price_idr || 0)}` });
+            opt.value = s.sku_barcode;
+            frag.appendChild(opt);
+        });
+        dl.replaceChildren(frag);
+    }
+    const skuInp = document.getElementById('pos-sku');
+    if (skuInp && !skuInp.dataset.boundAutoFill) {
+        skuInp.dataset.boundAutoFill = '1';
+        skuInp.addEventListener('change', async () => {
+            const allSkus = (await getLocalData('finished_goods_skus')) || [];
+            const match = allSkus.find((x) => x.sku_barcode === skuInp.value.trim());
+            if (match && match.locked_price_idr) {
+                const addon = parseFloat(document.getElementById('pos-addon')?.value) || 0;
+                document.getElementById('pos-total').value = Math.round(parseFloat(match.locked_price_idr) + addon);
+            }
+        });
+    }
     document.getElementById('pos-customer').value = '';
     document.getElementById('pos-sku').value = '';
     document.getElementById('pos-total').value = '';
@@ -9236,7 +9463,36 @@ async function submitB2bInvoice() {
 }
 window.submitB2bInvoice = submitB2bInvoice;
 
-function showBuybackModal() {
+async function showBuybackModal() {
+    const skus = (await getLocalData('finished_goods_skus')) || [];
+    const dl = document.getElementById('dl-sku-sold');
+    if (dl) {
+        const frag = document.createDocumentFragment();
+        skus.filter((s) => s.status === 'SOLD' || s.status === 'AVAILABLE').forEach((s) => {
+            const opt = createDomEl('option', { text: `${s.model_id || ''} | ${s.weight_gr}gr | ${s.status}` });
+            opt.value = s.sku_barcode;
+            frag.appendChild(opt);
+        });
+        dl.replaceChildren(frag);
+    }
+    const skuInp = document.getElementById('bb-sku');
+    if (skuInp && !skuInp.dataset.boundAutoFill) {
+        skuInp.dataset.boundAutoFill = '1';
+        skuInp.addEventListener('change', async () => {
+            const allSkus = (await getLocalData('finished_goods_skus')) || [];
+            const match = allSkus.find((x) => x.sku_barcode === skuInp.value.trim());
+            if (match) {
+                document.getElementById('bb-weight').value = match.weight_gr || '';
+                const rates = (await getLocalData('daily_metal_rates')) || [];
+                const rMatch = rates.slice().reverse().find((r) => r.metal_id === match.metal_id);
+                if (rMatch && rMatch.buy_rate_idr && match.weight_gr) {
+                    document.getElementById('bb-price').value = Math.round(parseFloat(rMatch.buy_rate_idr) * parseFloat(match.weight_gr));
+                } else if (match.locked_price_idr) {
+                    document.getElementById('bb-price').value = Math.round(parseFloat(match.locked_price_idr) * 0.8);
+                }
+            }
+        });
+    }
     document.getElementById('bb-customer').value = '';
     document.getElementById('bb-sku').value = '';
     document.getElementById('bb-price').value = '';
@@ -9304,7 +9560,8 @@ async function submitHrPayroll() {
 }
 window.submitHrPayroll = submitHrPayroll;
 
-function showSpkRoutingModal() {
+async function showSpkRoutingModal() {
+    await populateActiveWoDatalist();
     const sel = document.getElementById('rt-craftsman');
     if (sel) {
         const frag = document.createDocumentFragment();
@@ -9360,6 +9617,30 @@ async function submitSpkRouting() {
 }
 window.submitSpkRouting = submitSpkRouting;
 
+async function calculateDynamicSkuPrice() {
+    const metalId = document.getElementById('fsku-metal')?.value || '';
+    const weightGr = parseFloat(document.getElementById('fsku-weight')?.value) || 0;
+    const tierCode = document.getElementById('fsku-tier')?.value || 'RETAIL_STD';
+    if (!metalId || weightGr <= 0) return;
+
+    const rates = (await getLocalData('daily_metal_rates')) || [];
+    const tiers = (await getLocalData('pricing_tiers')) || [];
+    const metals = State.masterData.metals || [];
+
+    const rateMatch = rates.slice().reverse().find((r) => r.metal_id === metalId);
+    const metalMatch = metals.find((m) => m.id === metalId);
+    const baseRate = rateMatch ? (parseFloat(rateMatch.sell_rate_idr) || 0) : (metalMatch ? (parseFloat(metalMatch.price_per_gram) || 0) : 0);
+
+    const tierMatch = tiers.find((t) => t.tier_code === tierCode);
+    const markupPct = tierMatch ? (parseFloat(tierMatch.metal_markup_pct) || 0) : (tierCode === 'RETAIL_STD' ? 25 : tierCode === 'B2B_OUTRIGHT' ? 10 : 15);
+    const step = tierMatch ? (parseFloat(tierMatch.rounding_step_idr) || 5000) : 5000;
+
+    const rawPrice = weightGr * baseRate * (1 + markupPct / 100);
+    const rounded = step > 0 ? Math.ceil(rawPrice / step) * step : Math.round(rawPrice);
+    const priceEl = document.getElementById('fsku-price');
+    if (priceEl && rounded > 0) priceEl.value = rounded;
+}
+
 function showFinishedSkuModal() {
     const sel = document.getElementById('fsku-metal');
     if (sel) {
@@ -9371,6 +9652,14 @@ function showFinishedSkuModal() {
         });
         sel.replaceChildren(frag);
     }
+    ['fsku-metal', 'fsku-weight', 'fsku-tier'].forEach((id) => {
+        const el = document.getElementById(id);
+        if (el && !el.dataset.boundDynPrice) {
+            el.dataset.boundDynPrice = '1';
+            el.addEventListener('change', calculateDynamicSkuPrice);
+            el.addEventListener('input', calculateDynamicSkuPrice);
+        }
+    });
     document.getElementById('fsku-barcode').value = '';
     document.getElementById('fsku-model').value = '';
     document.getElementById('fsku-weight').value = '';
@@ -9414,3 +9703,211 @@ async function submitFinishedSku() {
     runBackgroundSync();
 }
 window.submitFinishedSku = submitFinishedSku;
+
+async function showSpkStoneModal() {
+    await populateActiveWoDatalist();
+    const sel = document.getElementById('stn-gem-id');
+    if (sel) {
+        const gems = (await getLocalData('master_gemstones')) || [];
+        const frag = document.createDocumentFragment();
+        gems.forEach((g) => {
+            const opt = createDomEl('option', { text: `${g.name} (Stok: ${g.stock_pcs || 0} pcs / ${(parseFloat(g.stock_carat) || 0).toFixed(3)} ct)` });
+            opt.value = g.id;
+            frag.appendChild(opt);
+        });
+        sel.replaceChildren(frag);
+    }
+    document.getElementById('stn-wo-id').value = '';
+    document.getElementById('stn-qty-issued').value = '1';
+    document.getElementById('stn-carat-issued').value = '';
+    document.getElementById('stn-qty-set').value = '1';
+    document.getElementById('stn-qty-broken').value = '0';
+    document.getElementById('stn-notes').value = '';
+    document.getElementById('spk-stone-modal')?.classList.remove('hidden');
+}
+window.showSpkStoneModal = showSpkStoneModal;
+
+async function submitSpkStone() {
+    const woId = document.getElementById('stn-wo-id')?.value.trim();
+    const gemId = document.getElementById('stn-gem-id')?.value || '';
+    const qtyIssued = parseInt(document.getElementById('stn-qty-issued')?.value, 10) || 0;
+    const caratIssued = parseFloat(document.getElementById('stn-carat-issued')?.value) || 0;
+    const qtySet = parseInt(document.getElementById('stn-qty-set')?.value, 10) || 0;
+    const qtyBroken = parseInt(document.getElementById('stn-qty-broken')?.value, 10) || 0;
+    const stnNotes = document.getElementById('stn-notes')?.value.trim() || '';
+
+    if (!woId || !gemId || qtyIssued <= 0) {
+        showToast('Nomor Work Order, jenis batu, dan jumlah keluar (> 0) wajib diisi.', 'warning');
+        return;
+    }
+
+    const gems = (await getLocalData('master_gemstones')) || [];
+    const gemMatch = gems.find((g) => g.id === gemId);
+    if (gemMatch) {
+        gemMatch.stock_pcs = Math.max(0, (parseInt(gemMatch.stock_pcs, 10) || 0) - qtyIssued);
+        gemMatch.stock_carat = Math.max(0, Math.round(((parseFloat(gemMatch.stock_carat) || 0) - caratIssued) * 1000) / 1000);
+        await saveLocalData('master_gemstones', gemMatch);
+    }
+
+    const actor = State.currentUser ? State.currentUser.username : 'admin';
+    const payload = {
+        usage_id: `STN-${Date.now()}`,
+        wo_id: woId,
+        gemstone_id: gemId,
+        qty_issued: qtyIssued,
+        carat_issued: Math.round(caratIssued * 1000) / 1000,
+        qty_set: qtySet,
+        qty_broken: qtyBroken,
+        notes: stnNotes,
+        logged_by: actor,
+        logged_at: new Date().toISOString()
+    };
+
+    await saveLocalData('spk_stone_usages', payload);
+    await queueSyncTask('SAVE_STONE_USAGE', payload);
+    document.getElementById('spk-stone-modal')?.classList.add('hidden');
+    showToast(`Pemakaian batu ${gemId} pada ${woId} dicatat.`, 'success');
+    await renderSprint3ProductionTables();
+    await renderSprint2VaultTables();
+    runBackgroundSync();
+}
+window.submitSpkStone = submitSpkStone;
+
+function showAssetModal() {
+    document.getElementById('ast-name').value = '';
+    document.getElementById('ast-qty').value = '1';
+    document.getElementById('ast-cost').value = '';
+    document.getElementById('asset-consumable-modal')?.classList.remove('hidden');
+}
+window.showAssetModal = showAssetModal;
+
+async function submitAssetConsumable() {
+    const category = document.getElementById('ast-category')?.value || 'CONSUMABLE_12141';
+    const name = document.getElementById('ast-name')?.value.trim();
+    const qty = parseInt(document.getElementById('ast-qty')?.value, 10) || 1;
+    const cost = parseFloat(document.getElementById('ast-cost')?.value) || 0;
+
+    if (!name || cost < 0) {
+        showToast('Nama aset/consumable wajib diisi.', 'warning');
+        return;
+    }
+
+    let coa = '1-2141';
+    if (category === 'ATK_12142') coa = '1-2142';
+    else if (category === 'FIXED_ASSET_14101') coa = '1-4101';
+
+    const payload = {
+        asset_id: `AST-${Date.now()}`,
+        category,
+        name,
+        qty,
+        acquisition_cost_idr: Math.round(cost),
+        monthly_depreciation_idr: category === 'FIXED_ASSET_14101' ? Math.round(cost / 48) : 0,
+        coa_account_code: coa
+    };
+
+    await saveLocalData('assets_and_consumables', payload);
+    await queueSyncTask('SAVE_MASTER_RECORD', { store_name: 'assets_and_consumables', payload });
+    document.getElementById('asset-consumable-modal')?.classList.add('hidden');
+    showToast(`Aset / Consumable ${name} (${coa}) disimpan.`, 'success');
+    await renderSprint4Tables();
+    runBackgroundSync();
+}
+window.submitAssetConsumable = submitAssetConsumable;
+
+async function showStockTransferModal() {
+    const stores = State.masterData.stores || [];
+    ['trf-from', 'trf-to'].forEach((id) => {
+        const sel = document.getElementById(id);
+        if (!sel) return;
+        const frag = document.createDocumentFragment();
+        const centerOpt = createDomEl('option', { text: 'CENTER (Brankas / Gudang Pusat)' });
+        centerOpt.value = 'CENTER';
+        frag.appendChild(centerOpt);
+        stores.forEach((s) => {
+            const opt = createDomEl('option', { text: `${s.code} - ${s.name}` });
+            opt.value = s.code;
+            frag.appendChild(opt);
+        });
+        sel.replaceChildren(frag);
+    });
+    const skus = (await getLocalData('finished_goods_skus')) || [];
+    const dl = document.getElementById('dl-sku-available');
+    if (dl) {
+        const frag = document.createDocumentFragment();
+        skus.filter((s) => s.status === 'AVAILABLE').forEach((s) => {
+            const opt = createDomEl('option', { text: `${s.model_id || ''} | ${s.weight_gr}gr | ${formatRupiah(s.locked_price_idr || 0)}` });
+            opt.value = s.sku_barcode;
+            frag.appendChild(opt);
+        });
+        dl.replaceChildren(frag);
+    }
+    document.getElementById('trf-sku').value = '';
+    document.getElementById('trf-ins').value = '0';
+    document.getElementById('stock-transfer-modal')?.classList.remove('hidden');
+}
+window.showStockTransferModal = showStockTransferModal;
+
+async function submitStockTransfer() {
+    const trfType = document.getElementById('trf-type')?.value || 'CENTER_TO_BRANCH';
+    const fromBr = document.getElementById('trf-from')?.value || 'CENTER';
+    const toBr = document.getElementById('trf-to')?.value || '';
+    const skuCode = document.getElementById('trf-sku')?.value.trim();
+    const insIdr = parseFloat(document.getElementById('trf-ins')?.value) || 0;
+
+    if (!skuCode || !toBr || fromBr === toBr) {
+        showToast('SKU wajib diisi dan lokasi asal/tujuan tidak boleh sama.', 'warning');
+        return;
+    }
+
+    const skus = (await getLocalData('finished_goods_skus')) || [];
+    const match = skus.find((s) => s.sku_barcode === skuCode);
+    const weightGr = match ? (parseFloat(match.weight_gr) || 0) : 0;
+    if (match) {
+        match.status = 'IN_TRANSIT';
+        await saveLocalData('finished_goods_skus', match);
+    }
+
+    const actor = State.currentUser ? State.currentUser.username : 'logistic';
+    const payload = {
+        transfer_id: `TRF-${Date.now()}`,
+        date: new Date().toISOString(),
+        transfer_type: trfType,
+        from_branch: fromBr,
+        to_branch: toBr,
+        shipping_insurance_idr: Math.round(insIdr),
+        status: 'IN_TRANSIT',
+        created_by: actor,
+        items: [{ sku_barcode: skuCode, weight_gr: weightGr, scan_received: false, received_at: '' }]
+    };
+
+    await saveLocalData('stock_transfers', payload);
+    await queueSyncTask('SAVE_STOCK_TRANSFER', payload);
+    document.getElementById('stock-transfer-modal')?.classList.add('hidden');
+    showToast(`Transfer stok ${payload.transfer_id} (${fromBr} -> ${toBr}) diterbitkan.`, 'success');
+    await renderSprint4Tables();
+    runBackgroundSync();
+}
+window.submitStockTransfer = submitStockTransfer;
+
+function bindQuickTableFilter(inputId, tableSelectors) {
+    const inp = document.getElementById(inputId);
+    if (!inp || inp.dataset.boundQuickFilter) return;
+    inp.dataset.boundQuickFilter = '1';
+    inp.addEventListener('input', () => {
+        const q = inp.value.trim().toLowerCase();
+        tableSelectors.forEach((sel) => {
+            document.querySelectorAll(`${sel} tbody tr`).forEach((tr) => {
+                const txt = (tr.textContent || '').toLowerCase();
+                tr.style.display = !q || txt.includes(q) ? '' : 'none';
+            });
+        });
+    });
+}
+
+function bindAllQuickTableFilters() {
+    bindQuickTableFilter('search-acc-ledger', ['#table-acc-journal-lines']);
+    bindQuickTableFilter('search-pos-b2b', ['#table-finished-skus', '#table-pos-b2b-buyback']);
+    bindQuickTableFilter('search-prod-enterprise', ['#table-casting-trees', '#table-qa-qc-inspections', '#table-spk-routing', '#table-spk-stones']);
+    bindQuickTableFilter('search-stock-transfers', ['#table-stock-transfers']);
+}

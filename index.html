@@ -1139,7 +1139,10 @@
                                         </table>
                                     </div>
 
-                                    <h4 style="margin: 0 0 8px 0; font-size: 13.5px;"><i class="fa-solid fa-barcode"></i> Master Barcode Barang Jadi (<code>finished_goods_skus</code>)</h4>
+                                    <div style="display:flex; justify-content:space-between; align-items:center; margin: 0 0 8px 0; flex-wrap:wrap; gap:8px;">
+                                        <h4 style="margin: 0; font-size: 13.5px;"><i class="fa-solid fa-barcode"></i> Master Barcode Barang Jadi (<code>finished_goods_skus</code>)</h4>
+                                        <input type="text" id="search-pos-b2b" placeholder="Cari SKU / Pelanggan / No. Dokumen..." style="padding: 6px 10px; border-radius: 6px; border: 1px solid var(--border-color); font-size: 12px; width: 240px;" />
+                                    </div>
                                     <div class="table-scroll-container" style="margin-bottom: 18px;">
                                         <table class="premium-table font-compact" id="table-finished-skus">
                                             <thead>
@@ -1312,7 +1315,8 @@
                                         Jurnal otomatis event-driven (Peleburan, Produksi, Pengadaan) yang seimbang dalam Rupiah dan Gramasi.
                                     </p>
                                 </div>
-                                <div style="display: flex; gap: 8px; align-items: center;">
+                                <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+                                    <input type="text" id="search-acc-ledger" placeholder="Cari ID Jurnal / Akun / Memo..." style="padding: 6px 10px; border-radius: 6px; border: 1px solid var(--border-color); font-size: 12px; width: 210px;" />
                                     <select id="filter-ledger-event" onchange="renderAccountingLedgerTab()" style="padding: 7px 12px; border-radius: 6px; border: 1px solid var(--border-color); font-size: 12.5px;">
                                         <option value="ALL">Semua Event Jurnal</option>
                                         <option value="ALLOYING_BATCH">ALLOYING_BATCH (Peleburan)</option>
@@ -1627,16 +1631,8 @@
                                 <div>
                                     <h3 style="margin-bottom: 4px"><i class="fa-solid fa-scale-balanced"></i> Riwayat SPK Produksi, WIP & Kontrol Susut Tukang</h3>
                                     <p style="font-size: 13px; color: var(--text-muted)">
-                                        Monitoring pengembalian logam oleh pengrajin, deteksi susut (loss), serbuk sweeping, dan audit toleransi susut 4%.
+                                        Monitoring pengembalian logam oleh pengrajin, deteksi susut (loss), serbuk sweeping, dan audit toleransi susut. (Pembuatan SPK &amp; Setor Residu dilakukan di tab <strong>Workshop &amp; SPK Tukang</strong>).
                                     </p>
-                                </div>
-                                <div style="display: flex; gap: 8px;">
-                                    <button class="premium-btn font-compact" onclick="showProductionJobModal()">
-                                        <i class="fa-solid fa-hammer"></i> Catat SPK Produksi (Tukang)
-                                    </button>
-                                    <button class="premium-btn btn-accent font-compact" onclick="showCollectiveResidueModal()">
-                                        <i class="fa-solid fa-boxes-packing"></i> Setor Residu Kolektif
-                                    </button>
                                 </div>
                             </div>
 
@@ -1725,13 +1721,19 @@
                             <button class="premium-btn btn-sec font-compact" onclick="showSpkRoutingModal()">
                                 <i class="fa-solid fa-route"></i> Catat Routing Stasiun
                             </button>
+                            <button class="premium-btn btn-sec font-compact" onclick="showSpkStoneModal()">
+                                <i class="fa-solid fa-gem"></i> Catat Pemakaian Batu
+                            </button>
                             <button class="premium-btn btn-sec font-compact" onclick="showQaQcModal()">
                                 <i class="fa-solid fa-microscope"></i> Input Inspeksi QA/QC
                             </button>
                         </div>
                     </div>
 
-                    <h4 style="margin: 0 0 8px 0; font-size: 13.5px;"><i class="fa-solid fa-tree"></i> Riwayat Pohon Cor (Casting Trees)</h4>
+                    <div style="display:flex; justify-content:space-between; align-items:center; margin: 0 0 8px 0; flex-wrap:wrap; gap:8px;">
+                        <h4 style="margin: 0; font-size: 13.5px;"><i class="fa-solid fa-tree"></i> Riwayat Pohon Cor (Casting Trees)</h4>
+                        <input type="text" id="search-prod-enterprise" placeholder="Cari WO / Pohon Cor / Batu..." style="padding: 6px 10px; border-radius: 6px; border: 1px solid var(--border-color); font-size: 12px; width: 230px;" />
+                    </div>
                     <div class="table-scroll-container" style="margin-bottom: 20px;">
                         <table class="premium-table font-compact" id="table-casting-trees">
                             <thead>
@@ -1781,6 +1783,24 @@
                                     <th>Keluar (gr)</th>
                                     <th>Scrap (gr)</th>
                                     <th>Rework</th>
+                                </tr>
+                            </thead>
+                            <tbody></tbody>
+                        </table>
+                    </div>
+
+                    <h4 style="margin: 0 0 8px 0; font-size: 13.5px;"><i class="fa-solid fa-gem"></i> Log Pemakaian &amp; Pecah Batu Permata (<code>spk_stone_usages</code>)</h4>
+                    <div class="table-scroll-container" style="margin-bottom: 20px;">
+                        <table class="premium-table font-compact" id="table-spk-stones">
+                            <thead>
+                                <tr>
+                                    <th>ID Pakai</th>
+                                    <th>Work Order</th>
+                                    <th>Batu Permata</th>
+                                    <th>Keluar (Pcs / Ct)</th>
+                                    <th>Terpasang</th>
+                                    <th>Pecah Setting</th>
+                                    <th>Catatan</th>
                                 </tr>
                             </thead>
                             <tbody></tbody>
@@ -1858,9 +1878,14 @@
                                                 produksi.
                                             </p>
                                         </div>
-                                        <button class="premium-btn" id="btn-logistic-print-collective">
-                                            <i class="fa-solid fa-print"></i> Cetak Surat Jalan & Label Kolektif
-                                        </button>
+                                        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                                            <button class="premium-btn btn-sec font-compact" onclick="showStockTransferModal()">
+                                                <i class="fa-solid fa-right-left"></i> Transfer Stok Antar-Cabang
+                                            </button>
+                                            <button class="premium-btn" id="btn-logistic-print-collective">
+                                                <i class="fa-solid fa-print"></i> Cetak Surat Jalan &amp; Label Kolektif
+                                            </button>
+                                        </div>
                                     </div>
                                     <div class="table-scroll-container">
                                         <table class="premium-table">
@@ -1888,6 +1913,32 @@
                                                     <td colspan="8">Memuat data logistik...</td>
                                                 </tr>
                                             </tbody>
+                                        </table>
+                                    </div>
+                                </div>
+
+                                <!-- Sprint 4: Transfer Stok Antar-Cabang & Konsinyasi (stock_transfers) -->
+                                <div class="premium-card" style="margin-top: 20px;">
+                                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; flex-wrap: wrap; gap: 10px;">
+                                        <div>
+                                            <h3 style="margin-bottom: 4px"><i class="fa-solid fa-right-left"></i> Riwayat Transfer Stok Antar-Cabang &amp; Konsinyasi (<code>stock_transfers</code>)</h3>
+                                            <p style="font-size: 13px; color: var(--text-muted)">Surat jalan mutasi SKU barang jadi antar lokasi beserta asuransi pengiriman (<code>6-1701</code>).</p>
+                                        </div>
+                                        <input type="text" id="search-stock-transfers" placeholder="Cari ID Transfer / Cabang..." style="padding: 6px 10px; border-radius: 6px; border: 1px solid var(--border-color); font-size: 12px; width: 220px;" />
+                                    </div>
+                                    <div class="table-scroll-container">
+                                        <table class="premium-table font-compact" id="table-stock-transfers">
+                                            <thead>
+                                                <tr>
+                                                    <th>ID Transfer</th>
+                                                    <th>Tanggal</th>
+                                                    <th>Tipe Mutasi</th>
+                                                    <th>Dari &rarr; Ke</th>
+                                                    <th>Asuransi (6-1701)</th>
+                                                    <th>Status</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody></tbody>
                                         </table>
                                     </div>
                                 </div>
@@ -2532,9 +2583,14 @@
                                         <h3 style="margin-bottom: 4px">Aset Tetap, Perlengkapan &amp; Payroll SDM</h3>
                                         <p style="font-size: 13px; color: var(--text-muted)">Pencatatan consumables (<code>1-2141</code>/<code>42</code>), aset tetap (<code>1-4101</code>), gaji/borongan tukang (<code>2-1301</code>), dan komisi sales (<code>6-1102</code>).</p>
                                     </div>
-                                    <button class="premium-btn font-compact" onclick="showHrPayrollModal()">
-                                        <i class="fa-solid fa-money-check-dollar"></i> Catat Payroll / Borongan
-                                    </button>
+                                    <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                                        <button class="premium-btn font-compact" onclick="showHrPayrollModal()">
+                                            <i class="fa-solid fa-money-check-dollar"></i> Catat Payroll / Borongan
+                                        </button>
+                                        <button class="premium-btn btn-sec font-compact" onclick="showAssetModal()">
+                                            <i class="fa-solid fa-boxes-stacked"></i> Tambah Aset / Consumable
+                                        </button>
+                                    </div>
                                 </div>
                                 <h4 style="margin: 10px 0 8px 0; font-size: 13.5px;">Riwayat Payroll &amp; Borongan Pengrajin</h4>
                                 <table class="premium-table font-compact" id="table-hr-payroll" style="margin-bottom: 20px;">
@@ -3291,8 +3347,9 @@
                         </select>
                     </div>
                     <div class="form-group">
-                        <label for="vm-lot-id">ID Lot (Kosongkan untuk lot baru saat IN)</label>
-                        <input type="text" id="vm-lot-id" placeholder="Misal: LOT-2026-001" />
+                        <label for="vm-lot-id">ID Lot (Pilih lot aktif saat OUT, kosongkan untuk lot baru saat IN)</label>
+                        <input type="text" id="vm-lot-id" list="dl-active-vault-lots" placeholder="Pilih / Ketik ID Lot (misal: LOT-2026-001)" />
+                        <datalist id="dl-active-vault-lots"></datalist>
                     </div>
                     <div class="form-group">
                         <label for="vm-item-id">Bahan Mentah / Logam</label>
@@ -3384,6 +3441,10 @@
                         <label for="ct-sprue-gram">Sprue / Gagang Cor Kembali (gr)</label>
                         <input type="number" id="ct-sprue-gram" step="0.001" min="0" value="0" placeholder="0.000" />
                     </div>
+                    <div class="form-group">
+                        <label>Pilih SPK / Order dalam Pohon Cor Ini (Opsional)</label>
+                        <div id="ct-wo-checklist" style="max-height:110px; overflow-y:auto; border:1px solid var(--border-color); border-radius:6px; padding:6px 8px; font-size:12px;"></div>
+                    </div>
                 </div>
                 <div class="modal-footer">
                     <button class="premium-btn btn-sec" onclick="document.getElementById('casting-tree-modal').classList.add('hidden')">Batal</button>
@@ -3402,7 +3463,7 @@
                 <div class="modal-body">
                     <div class="form-group">
                         <label for="qq-wo-id">Nomor Work Order / Repair</label>
-                        <input type="text" id="qq-wo-id" placeholder="Misal: REP-BEK-... atau WO-..." />
+                        <input type="text" id="qq-wo-id" list="dl-active-wo-list" placeholder="Pilih / ketik No. Repair atau WO..." />
                     </div>
                     <div class="form-group" style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
                         <div>
@@ -3485,8 +3546,9 @@
                             <input type="text" id="pos-customer" placeholder="Nama customer" />
                         </div>
                         <div>
-                            <label for="pos-sku">Barcode SKU (Opsional)</label>
-                            <input type="text" id="pos-sku" placeholder="Scan / Ketik SKU" />
+                            <label for="pos-sku">Barcode SKU (Opsional - Auto-Fill Harga)</label>
+                            <input type="text" id="pos-sku" list="dl-sku-available" placeholder="Scan / Pilih SKU tersedia" />
+                            <datalist id="dl-sku-available"></datalist>
                         </div>
                     </div>
                     <div class="form-group" style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
@@ -3560,8 +3622,9 @@
                             <input type="text" id="bb-customer" />
                         </div>
                         <div>
-                            <label for="bb-sku">Barcode SKU</label>
-                            <input type="text" id="bb-sku" />
+                            <label for="bb-sku">Barcode SKU (Auto-Fill Berat &amp; Nilai)</label>
+                            <input type="text" id="bb-sku" list="dl-sku-sold" placeholder="Scan / Pilih SKU terjual" />
+                            <datalist id="dl-sku-sold"></datalist>
                         </div>
                     </div>
                     <div class="form-group" style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
@@ -3650,7 +3713,8 @@
                 <div class="modal-body">
                     <div class="form-group">
                         <label for="rt-wo-id">Nomor Work Order / Repair</label>
-                        <input type="text" id="rt-wo-id" placeholder="Misal: REP-BEK-... atau WO-..." />
+                        <input type="text" id="rt-wo-id" list="dl-active-wo-list" placeholder="Pilih / ketik No. Repair atau WO..." />
+                        <datalist id="dl-active-wo-list"></datalist>
                     </div>
                     <div class="form-group" style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
                         <div>
@@ -3720,6 +3784,14 @@
                             <input type="number" id="fsku-weight" step="0.001" min="0" placeholder="0.000" />
                         </div>
                     </div>
+                    <div class="form-group">
+                        <label for="fsku-tier">Tier Harga (Auto-Hitung dari Kurs Harian)</label>
+                        <select id="fsku-tier">
+                            <option value="RETAIL_STD">RETAIL_STD (Retail Standar +25%)</option>
+                            <option value="B2B_OUTRIGHT">B2B_OUTRIGHT (B2B Putus +10%)</option>
+                            <option value="B2B_CONSIGN">B2B_CONSIGN (B2B Konsinyasi +15%)</option>
+                        </select>
+                    </div>
                     <div class="form-group" style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
                         <div>
                             <label for="fsku-hpp">HPP Final (Rp)</label>
@@ -3734,6 +3806,136 @@
                 <div class="modal-footer">
                     <button class="premium-btn btn-sec" onclick="document.getElementById('finished-sku-modal').classList.add('hidden')">Batal</button>
                     <button class="premium-btn" onclick="submitFinishedSku()">Simpan Barcode SKU</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- 6H. SPK STONE USAGE MODAL -->
+        <div id="spk-stone-modal" class="modal-overlay hidden">
+            <div class="modal-card modal-small">
+                <div class="modal-header">
+                    <h2><i class="fa-solid fa-gem"></i> Catat Pemakaian Batu Permata</h2>
+                    <button class="modal-close-btn" onclick="document.getElementById('spk-stone-modal').classList.add('hidden')">&times;</button>
+                </div>
+                <div class="modal-body">
+                    <div class="form-group">
+                        <label for="stn-wo-id">Nomor Work Order / Repair</label>
+                        <input type="text" id="stn-wo-id" list="dl-active-wo-list" placeholder="Pilih / ketik No. Repair atau WO..." />
+                    </div>
+                    <div class="form-group">
+                        <label for="stn-gem-id">Jenis Batu Permata</label>
+                        <select id="stn-gem-id"></select>
+                    </div>
+                    <div class="form-group" style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+                        <div>
+                            <label for="stn-qty-issued">Jumlah Keluar (Pcs)</label>
+                            <input type="number" id="stn-qty-issued" min="1" value="1" />
+                        </div>
+                        <div>
+                            <label for="stn-carat-issued">Total Carat (Ct)</label>
+                            <input type="number" id="stn-carat-issued" step="0.001" min="0" placeholder="0.050" />
+                        </div>
+                    </div>
+                    <div class="form-group" style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+                        <div>
+                            <label for="stn-qty-set">Terpasang Sukses (Pcs)</label>
+                            <input type="number" id="stn-qty-set" min="0" value="1" />
+                        </div>
+                        <div>
+                            <label for="stn-qty-broken">Pecah Setting (Pcs)</label>
+                            <input type="number" id="stn-qty-broken" min="0" value="0" />
+                        </div>
+                    </div>
+                    <div class="form-group">
+                        <label for="stn-notes">Catatan Setting</label>
+                        <input type="text" id="stn-notes" placeholder="Opsional" />
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button class="premium-btn btn-sec" onclick="document.getElementById('spk-stone-modal').classList.add('hidden')">Batal</button>
+                    <button class="premium-btn" onclick="submitSpkStone()">Simpan &amp; Potong Stok Batu</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- 6I. ASSET & STOCK TRANSFER MODALS -->
+        <div id="asset-consumable-modal" class="modal-overlay hidden">
+            <div class="modal-card modal-small">
+                <div class="modal-header">
+                    <h2><i class="fa-solid fa-boxes-stacked"></i> Tambah Aset Tetap / Consumable</h2>
+                    <button class="modal-close-btn" onclick="document.getElementById('asset-consumable-modal').classList.add('hidden')">&times;</button>
+                </div>
+                <div class="modal-body">
+                    <div class="form-group">
+                        <label for="ast-category">Kategori &amp; Akun COA</label>
+                        <select id="ast-category">
+                            <option value="CONSUMABLE_12141">CONSUMABLE_12141 (Perlengkapan / Kowi / Amplas)</option>
+                            <option value="ATK_12142">ATK_12142 (Alat Tulis &amp; Cetak Nota)</option>
+                            <option value="FIXED_ASSET_14101">FIXED_ASSET_14101 (Mesin / Etalase / Timbangan)</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label for="ast-name">Nama Aset / Consumable</label>
+                        <input type="text" id="ast-name" placeholder="Misal: Timbangan Digital 0.001gr / Kowi Grafit" />
+                    </div>
+                    <div class="form-group" style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+                        <div>
+                            <label for="ast-qty">Kuantitas (Unit/Pcs)</label>
+                            <input type="number" id="ast-qty" min="1" value="1" />
+                        </div>
+                        <div>
+                            <label for="ast-cost">Nilai Perolehan (Rp)</label>
+                            <input type="number" id="ast-cost" step="1000" min="0" />
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button class="premium-btn btn-sec" onclick="document.getElementById('asset-consumable-modal').classList.add('hidden')">Batal</button>
+                    <button class="premium-btn" onclick="submitAssetConsumable()">Simpan Aset / Item</button>
+                </div>
+            </div>
+        </div>
+
+        <div id="stock-transfer-modal" class="modal-overlay hidden">
+            <div class="modal-card modal-small">
+                <div class="modal-header">
+                    <h2><i class="fa-solid fa-right-left"></i> Transfer Stok Antar-Cabang</h2>
+                    <button class="modal-close-btn" onclick="document.getElementById('stock-transfer-modal').classList.add('hidden')">&times;</button>
+                </div>
+                <div class="modal-body">
+                    <div class="form-group">
+                        <label for="trf-type">Jenis Transfer</label>
+                        <select id="trf-type">
+                            <option value="CENTER_TO_BRANCH">CENTER_TO_BRANCH (Pusat ke Cabang)</option>
+                            <option value="BRANCH_TO_BRANCH">BRANCH_TO_BRANCH (Antar Cabang)</option>
+                            <option value="B2B_CONSIGNMENT">B2B_CONSIGNMENT (Kirim Konsinyasi B2B)</option>
+                            <option value="WORKSHOP_REFRESH">WORKSHOP_REFRESH (Tarik Repolish/Cuci)</option>
+                        </select>
+                    </div>
+                    <div class="form-group" style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+                        <div>
+                            <label for="trf-from">Lokasi Asal</label>
+                            <select id="trf-from"></select>
+                        </div>
+                        <div>
+                            <label for="trf-to">Lokasi Tujuan</label>
+                            <select id="trf-to"></select>
+                        </div>
+                    </div>
+                    <div class="form-group" style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+                        <div>
+                            <label for="trf-sku">Barcode SKU Barang Jadi</label>
+                            <input type="text" id="trf-sku" list="dl-sku-available" placeholder="Pilih / Scan SKU" />
+                        </div>
+                        <div>
+                            <label for="trf-ins">Asuransi Pengiriman 6-1701 (Rp)</label>
+                            <input type="number" id="trf-ins" step="1000" min="0" value="0" />
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button class="premium-btn btn-sec" onclick="document.getElementById('stock-transfer-modal').classList.add('hidden')">Batal</button>
+                    <button class="premium-btn" onclick="submitStockTransfer()">Terbitkan Surat Transfer</button>
                 </div>
             </div>
         </div>
