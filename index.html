@@ -70,8 +70,8 @@
                         </div>
                     </div>
 
-                    <!-- System 2: Order Handmade -->
-                    <div class="hub-card active" id="btn-enter-handmade">
+                    <!-- Upcoming System 1 -->
+                    <div class="hub-card disabled">
                         <div class="hub-card-icon">
                             <i class="fa-solid fa-ring"></i>
                         </div>
@@ -80,25 +80,19 @@
                             <p>
                                 Pembuatan cincin custom secara manual oleh pengrajin profesional dengan detail tinggi.
                             </p>
-                            <span class="hub-status-badge active"><i class="fa-solid fa-circle-check"></i> Aktif</span>
-                        </div>
-                        <div class="hub-card-arrow">
-                            <i class="fa-solid fa-chevron-right"></i>
+                            <span class="hub-status-badge pending"><i class="fa-solid fa-clock"></i> Segera Hadir</span>
                         </div>
                     </div>
 
-                    <!-- System 3: Order Casting -->
-                    <div class="hub-card active" id="btn-enter-casting">
+                    <!-- Upcoming System 2 -->
+                    <div class="hub-card disabled">
                         <div class="hub-card-icon">
                             <i class="fa-solid fa-gem"></i>
                         </div>
                         <div class="hub-card-content">
                             <h3>Sistem Order Casting</h3>
-                            <p>Produksi cincin custom & batch menggunakan desain CAD 3D serta metode cetak lilin presisi.</p>
-                            <span class="hub-status-badge active"><i class="fa-solid fa-circle-check"></i> Aktif</span>
-                        </div>
-                        <div class="hub-card-arrow">
-                            <i class="fa-solid fa-chevron-right"></i>
+                            <p>Produksi cincin skala besar menggunakan metode cetak lilin presisi tinggi.</p>
+                            <span class="hub-status-badge pending"><i class="fa-solid fa-clock"></i> Segera Hadir</span>
                         </div>
                     </div>
                 </div>
@@ -126,11 +120,8 @@
                             alt="Sovia Logo"
                             class="login-logo"
                         />
-                        <div style="margin-bottom: 8px">
-                            <span class="division-badge div-repair" id="login-division-badge">DIVISI REPAIR</span>
-                        </div>
-                        <h2 id="login-division-title">Sistem Informasi Repair</h2>
-                        <p id="login-division-subtitle">Masukkan kredensial Anda untuk masuk ke sistem</p>
+                        <h2>Sistem Repair Cincin</h2>
+                        <p>Masukkan kredensial Anda untuk masuk ke sistem</p>
                     </div>
 
                     <form id="login-form" autocomplete="off">
@@ -194,28 +185,6 @@
                     <div class="profile-info">
                         <h4 id="user-display-name">Guest User</h4>
                         <span id="user-display-role">Sales Bekasi</span>
-                    </div>
-                </div>
-
-                <!-- Active Division & Portal Switcher -->
-                <div class="sidebar-division-box">
-                    <div class="sidebar-division-top">
-                        <span class="sidebar-division-label">Divisi Aktif</span>
-                        <button type="button" class="btn-portal-return" id="btn-back-to-portal" title="Kembali ke Portal Hub">
-                            <i class="fa-solid fa-table-cells-large"></i> Portal
-                        </button>
-                    </div>
-                    <div class="sidebar-division-active" id="sidebar-division-name">Sistem Repair</div>
-                    <div class="division-pill-group">
-                        <button type="button" class="division-switch-btn active" data-division="repair" title="Sistem Informasi Repair">
-                            Repair
-                        </button>
-                        <button type="button" class="division-switch-btn" data-division="handmade" title="Sistem Order Handmade">
-                            Handmade
-                        </button>
-                        <button type="button" class="division-switch-btn" data-division="casting" title="Sistem Order Casting">
-                            Casting
-                        </button>
                     </div>
                 </div>
 
@@ -307,7 +276,7 @@
                     <div id="dashboard-panel" class="app-panel active">
                         <div class="panel-header-section">
                             <h1>Halo, <span class="text-gradient" id="dashboard-user-greeting">User</span>!</h1>
-                            <p id="dashboard-subtitle">Berikut ringkasan operasional seluruh divisi (Repair, Handmade &amp; Casting) hari ini.</p>
+                            <p>Berikut ringkasan operasional sistem repair cincin hari ini.</p>
                         </div>
 
                         <!-- Key Stats Grid -->
@@ -317,7 +286,7 @@
                                 <div class="stat-data">
                                     <h3>Total Transaksi</h3>
                                     <h1 id="stat-total-repairs">0</h1>
-                                    <p id="dashboard-stat-total-desc">Transaksi repair &amp; order terdaftar</p>
+                                    <p>Transaksi repair terdaftar</p>
                                 </div>
                             </div>
                             <div class="stat-card">
@@ -355,7 +324,7 @@
                                     <div class="quick-actions-flex">
                                         <button class="action-card-btn" id="btn-quick-new-repair">
                                             <i class="fa-solid fa-circle-plus"></i>
-                                            <span id="btn-quick-new-repair-label">Buat Form Repair</span>
+                                            <span>Buat Form Repair</span>
                                         </button>
                                         <button class="action-card-btn" id="btn-quick-sync">
                                             <i class="fa-solid fa-sync"></i>
@@ -369,7 +338,7 @@
                                 </div>
 
                                 <div class="premium-card chart-card">
-                                    <h3 id="dashboard-chart-title">Distribusi Divisi &amp; Tipe Pengerjaan</h3>
+                                    <h3>Statistik Tipe Repair Cincin</h3>
                                     <div class="custom-chart-container">
                                         <div class="custom-progress-bars" id="dashboard-repair-types-list">
                                             <!-- Will be filled dynamically -->
@@ -420,38 +389,41 @@
                         </div>
                     </div>
 
-                    <!-- 2. SALES VIEW (HISTORI & FORMULIR REPAIR / ORDER) -->
+                    <!-- 2. SALES VIEW (HISTORI & FORMULIR REPAIR) -->
                     <div id="sales-panel" class="app-panel">
                         <div class="panel-header-section">
-                            <h1 id="sales-panel-title">Layanan Sales & Transaksi</h1>
-                            <p id="sales-panel-desc">
-                                Pemantauan riwayat transaksi repair & order baru, pencarian data pelanggan, cetak nota/SPK, dan input formulir transaksi.
+                            <h1>Layanan Sales & Transaksi Repair</h1>
+                            <p>
+                                Pemantauan riwayat transaksi perbaikan cincin, pencarian data pelanggan, cetak nota, dan input formulir repair baru.
                             </p>
                         </div>
 
                         <!-- Inner Navigation Sub-Tabs -->
                         <div class="admin-tab-bar sales-tab-bar" id="sales-tab-bar">
                             <button class="admin-tab-btn active" data-tab="tab-sales-history" id="tab-btn-sales-history">
-                                <i class="fa-solid fa-table-list"></i> <span id="tab-sales-history-label">Histori Transaksi &amp; Monitoring</span>
+                                <i class="fa-solid fa-table-list"></i> Histori Transaksi & Monitoring
                             </button>
                             <button class="admin-tab-btn" data-tab="tab-sales-form" id="tab-btn-sales-form">
-                                <i class="fa-solid fa-circle-plus"></i> <span id="tab-sales-form-label">Formulir Input / Edit Transaksi</span>
+                                <i class="fa-solid fa-circle-plus"></i> Formulir Input / Edit Repair
+                            </button>
+                            <button class="admin-tab-btn" data-tab="tab-sales-pos-b2b" id="tab-btn-sales-pos-b2b">
+                                <i class="fa-solid fa-cash-register"></i> Dynamic Pricing, POS, B2B &amp; Buyback
                             </button>
                         </div>
 
                         <div class="admin-tab-content">
-                            <!-- SUB-TAB 1: DAFTAR HISTORI & MONITORING -->
+                            <!-- SUB-TAB 1: DAFTAR HISTORI & MONITORING REPAIR -->
                             <div class="admin-tab-pane active" id="tab-sales-history">
                                 <div class="premium-card">
                                     <div class="section-card-toolbar">
                                         <div>
-                                            <h3 id="sales-history-title" style="margin-bottom: 4px"><i class="fa-solid fa-clock-rotate-left"></i> Histori Transaksi Repair &amp; Order</h3>
-                                            <p id="sales-history-desc" style="font-size: 13px; color: var(--text-muted)">
+                                            <h3 style="margin-bottom: 4px"><i class="fa-solid fa-clock-rotate-left"></i> Histori Transaksi Repair Cincin</h3>
+                                            <p style="font-size: 13px; color: var(--text-muted)">
                                                 Mencari, mencetak form SPK / nota kasir, bagikan ke WhatsApp, serta pantau progress pengerjaan.
                                             </p>
                                         </div>
                                         <button type="button" class="premium-btn" id="btn-goto-new-repair">
-                                            <i class="fa-solid fa-circle-plus"></i> <span id="btn-goto-new-repair-label">Buat Form Baru</span>
+                                            <i class="fa-solid fa-circle-plus"></i> Buat Form Repair Baru
                                         </button>
                                     </div>
 
@@ -462,16 +434,8 @@
                                             <input
                                                 type="text"
                                                 id="history-search"
-                                                placeholder="Cari Nomor Transaksi, Nama Customer, No. WA..."
+                                                placeholder="Cari berdasarkan Nomor Repair, Nama Customer, No. WA..."
                                             />
-                                        </div>
-                                        <div class="filter-select-wrap">
-                                            <select id="history-division-filter" title="Filter Divisi">
-                                                <option value="ALL">Semua Divisi</option>
-                                                <option value="REPAIR">Divisi Repair</option>
-                                                <option value="HANDMADE">Order Handmade</option>
-                                                <option value="CASTING">Order Casting</option>
-                                            </select>
                                         </div>
                                         <div class="filter-select-wrap">
                                             <select id="history-status-filter">
@@ -489,8 +453,7 @@
                                         <table class="premium-table" id="table-repair-history">
                                             <thead>
                                                 <tr>
-                                                    <th>No. Transaksi</th>
-                                                    <th>Divisi</th>
+                                                    <th>No. Repair</th>
                                                     <th>Tanggal</th>
                                                     <th>Deadline</th>
                                                     <th>Pelanggan</th>
@@ -504,7 +467,7 @@
                                             <tbody id="tbody-repair-history">
                                                 <!-- Dynamic rows loaded from IndexedDB -->
                                                 <tr class="table-empty-row">
-                                                    <td colspan="10">Tidak ada data transaksi ditemukan.</td>
+                                                    <td colspan="9">Tidak ada data transaksi repair ditemukan.</td>
                                                 </tr>
                                             </tbody>
                                         </table>
@@ -530,9 +493,9 @@
                                 <div class="premium-card">
                                     <div class="form-header-toolbar">
                                         <div>
-                                            <h3 id="sales-form-heading"><i class="fa-solid fa-file-signature"></i> <span id="sales-form-heading-text">Formulir Data Repair Cincin</span></h3>
-                                            <p id="sales-form-desc" style="font-size: 13px; color: var(--text-muted)">
-                                                Input data perbaikan atau order cincin baru, kalkulasi biaya otomatis, dan kelola histori transaksi.
+                                            <h3 id="sales-form-heading"><i class="fa-solid fa-file-signature"></i> Formulir Data Repair Cincin</h3>
+                                            <p style="font-size: 13px; color: var(--text-muted)">
+                                                Input data perbaikan cincin cowok/cewek, kalkulasi biaya otomatis, dan kelola histori transaksi.
                                             </p>
                                         </div>
                                         <button type="button" class="premium-btn btn-sec font-compact" id="btn-back-to-history">
@@ -544,28 +507,13 @@
                                 <!-- Tab header / Section Header -->
                                 <div class="form-section-title">
                                     <span class="step-num">1</span>
-                                    <h3>Informasi Transaksi, Divisi &amp; Toko</h3>
-                                </div>
-
-                                <!-- Division Selector Bar -->
-                                <div class="tx-division-bar" id="tx-division-bar">
-                                    <div class="tx-division-bar-info">
-                                        <strong><i class="fa-solid fa-layer-group"></i> Jenis Divisi / Alur Transaksi</strong>
-                                        <span id="tx-division-hint">Pilih Repair untuk perbaikan cincin, Handmade untuk pembuatan manual, atau Casting untuk desain CAD &amp; cetak lilin.</span>
-                                    </div>
-                                    <div class="tx-division-select-wrap">
-                                        <select id="tx-division" class="premium-input" title="Jenis Divisi Transaksi">
-                                            <option value="REPAIR">Repair Cincin (REP-)</option>
-                                            <option value="HANDMADE">Order Handmade (ORD-HM-)</option>
-                                            <option value="CASTING">Order Casting / CAD 3D (ORD-CST-)</option>
-                                        </select>
-                                    </div>
+                                    <h3>Informasi Transaksi & Toko</h3>
                                 </div>
 
                                 <div class="form-row-three">
                                     <div class="form-group">
                                         <label for="rep-date"
-                                            ><i class="fa-regular fa-calendar"></i> <span id="lbl-rep-date-text">Tanggal Repair</span></label
+                                            ><i class="fa-regular fa-calendar"></i> Tanggal Repair</label
                                         >
                                         <input type="date" id="rep-date" required />
                                     </div>
@@ -577,7 +525,7 @@
                                     </div>
                                     <div class="form-group">
                                         <label for="rep-number"
-                                            ><i class="fa-solid fa-hashtag"></i> <span id="lbl-rep-number-text">Nomor Repair (Otomatis)</span></label
+                                            ><i class="fa-solid fa-hashtag"></i> Nomor Repair (Otomatis)</label
                                         >
                                         <input
                                             type="text"
@@ -672,7 +620,7 @@
                                             </div>
                                             <div class="form-row-two">
                                                 <div class="form-group">
-                                                    <label for="cowok-weight" id="cowok-weight-label">Berat Aktual Cincin (gr)</label>
+                                                    <label for="cowok-weight">Berat Aktual Cincin (gr)</label>
                                                     <input
                                                         type="number"
                                                         step="0.01"
@@ -688,7 +636,7 @@
                                                     </select>
                                                 </div>
                                             </div>
-                                            <div class="form-group" id="cowok-repair-type-group">
+                                            <div class="form-group">
                                                 <label for="cowok-repair-type">Jenis Perbaikan (Repair)</label>
                                                 <select id="cowok-repair-type">
                                                     <option value="" disabled selected>Pilih Jenis Repair</option>
@@ -700,7 +648,6 @@
                                             </div>
                                             <div
                                                 class="form-group"
-                                                id="cowok-reproduct-group"
                                                 style="
                                                     background: rgba(197, 168, 92, 0.08);
                                                     border: 1px solid rgba(197, 168, 92, 0.3);
@@ -768,59 +715,6 @@
                                                     >
                                                 </div>
                                             </div>
-                                            <!-- Order Baru Fields (Handmade / Casting) -->
-                                            <div class="order-fields-box hidden" id="cowok-order-fields">
-                                                <div class="form-row-two">
-                                                    <div class="form-group">
-                                                        <label for="cowok-qty">Kuantitas (Pcs)</label>
-                                                        <input type="number" id="cowok-qty" min="1" step="1" value="1" />
-                                                    </div>
-                                                    <div class="form-group">
-                                                        <label for="cowok-finishing">Tipe Finishing</label>
-                                                        <select id="cowok-finishing">
-                                                            <option value="Glossy (Kilap)">Glossy (Kilap)</option>
-                                                            <option value="Doff / Matte">Doff / Matte</option>
-                                                            <option value="Satin / Brush">Satin / Brush</option>
-                                                            <option value="Hammered (Tempa)">Hammered (Tempa)</option>
-                                                            <option value="Kombinasi Glossy-Doff">Kombinasi Glossy-Doff</option>
-                                                        </select>
-                                                    </div>
-                                                </div>
-                                                <div class="form-row-two">
-                                                    <div class="form-group">
-                                                        <label for="cowok-stone-spec">Spesifikasi Permata</label>
-                                                        <select id="cowok-stone-spec">
-                                                            <option value="Tanpa Permata (Polos)">Tanpa Permata (Polos)</option>
-                                                            <option value="Zirconia AAA">Zirconia AAA</option>
-                                                            <option value="Berlian Lab-Grown">Berlian Lab-Grown</option>
-                                                            <option value="Berlian Natural">Berlian Natural</option>
-                                                            <option value="Moissanite">Moissanite</option>
-                                                            <option value="Custom Permata">Custom Permata</option>
-                                                        </select>
-                                                    </div>
-                                                    <div class="form-group">
-                                                        <label for="cowok-stone-fee">Biaya Permata (Rp)</label>
-                                                        <input type="number" id="cowok-stone-fee" min="0" value="0" placeholder="0" />
-                                                    </div>
-                                                </div>
-                                                <div class="form-group">
-                                                    <label for="cowok-custom-fee">Jasa Pembuatan &amp; Finishing (Rp)</label>
-                                                    <input type="number" id="cowok-custom-fee" min="0" value="0" placeholder="Otomatis dari logam" />
-                                                    <span class="form-help-text">Terisi otomatis sesuai logam, dapat disesuaikan per desain.</span>
-                                                </div>
-                                                <div class="casting-sub-box hidden" id="cowok-casting-group">
-                                                    <div class="form-row-two">
-                                                        <div class="form-group">
-                                                            <label for="cowok-cad-ref"><i class="fa-solid fa-cube"></i> Kode File CAD / .STL</label>
-                                                            <input type="text" id="cowok-cad-ref" placeholder="Misal: CAD-PLT-204M" />
-                                                        </div>
-                                                        <div class="form-group">
-                                                            <label for="cowok-casting-fee"><i class="fa-solid fa-fire"></i> Biaya Cetak Lilin &amp; Molding (Rp)</label>
-                                                            <input type="number" id="cowok-casting-fee" min="0" value="0" placeholder="0" />
-                                                        </div>
-                                                    </div>
-                                                </div>
-                                            </div>
                                             <div class="form-group">
                                                 <label for="cowok-engraving">Ukir Nama (Opsional)</label>
                                                 <input type="text" id="cowok-engraving" placeholder="Teks ukir nama" />
@@ -873,7 +767,7 @@
                                             </div>
                                             <div class="form-row-two">
                                                 <div class="form-group">
-                                                    <label for="cewek-weight" id="cewek-weight-label">Berat Aktual Cincin (gr)</label>
+                                                    <label for="cewek-weight">Berat Aktual Cincin (gr)</label>
                                                     <input
                                                         type="number"
                                                         step="0.01"
@@ -889,7 +783,7 @@
                                                     </select>
                                                 </div>
                                             </div>
-                                            <div class="form-group" id="cewek-repair-type-group">
+                                            <div class="form-group">
                                                 <label for="cewek-repair-type">Jenis Perbaikan (Repair)</label>
                                                 <select id="cewek-repair-type">
                                                     <option value="" disabled selected>Pilih Jenis Repair</option>
@@ -901,7 +795,6 @@
                                             </div>
                                             <div
                                                 class="form-group"
-                                                id="cewek-reproduct-group"
                                                 style="
                                                     background: rgba(197, 168, 92, 0.08);
                                                     border: 1px solid rgba(197, 168, 92, 0.3);
@@ -969,59 +862,6 @@
                                                     >
                                                 </div>
                                             </div>
-                                            <!-- Order Baru Fields (Handmade / Casting) -->
-                                            <div class="order-fields-box hidden" id="cewek-order-fields">
-                                                <div class="form-row-two">
-                                                    <div class="form-group">
-                                                        <label for="cewek-qty">Kuantitas (Pcs)</label>
-                                                        <input type="number" id="cewek-qty" min="1" step="1" value="1" />
-                                                    </div>
-                                                    <div class="form-group">
-                                                        <label for="cewek-finishing">Tipe Finishing</label>
-                                                        <select id="cewek-finishing">
-                                                            <option value="Glossy (Kilap)">Glossy (Kilap)</option>
-                                                            <option value="Doff / Matte">Doff / Matte</option>
-                                                            <option value="Satin / Brush">Satin / Brush</option>
-                                                            <option value="Hammered (Tempa)">Hammered (Tempa)</option>
-                                                            <option value="Kombinasi Glossy-Doff">Kombinasi Glossy-Doff</option>
-                                                        </select>
-                                                    </div>
-                                                </div>
-                                                <div class="form-row-two">
-                                                    <div class="form-group">
-                                                        <label for="cewek-stone-spec">Spesifikasi Permata</label>
-                                                        <select id="cewek-stone-spec">
-                                                            <option value="Tanpa Permata (Polos)">Tanpa Permata (Polos)</option>
-                                                            <option value="Zirconia AAA">Zirconia AAA</option>
-                                                            <option value="Berlian Lab-Grown">Berlian Lab-Grown</option>
-                                                            <option value="Berlian Natural">Berlian Natural</option>
-                                                            <option value="Moissanite">Moissanite</option>
-                                                            <option value="Custom Permata">Custom Permata</option>
-                                                        </select>
-                                                    </div>
-                                                    <div class="form-group">
-                                                        <label for="cewek-stone-fee">Biaya Permata (Rp)</label>
-                                                        <input type="number" id="cewek-stone-fee" min="0" value="0" placeholder="0" />
-                                                    </div>
-                                                </div>
-                                                <div class="form-group">
-                                                    <label for="cewek-custom-fee">Jasa Pembuatan &amp; Finishing (Rp)</label>
-                                                    <input type="number" id="cewek-custom-fee" min="0" value="0" placeholder="Otomatis dari logam" />
-                                                    <span class="form-help-text">Terisi otomatis sesuai logam, dapat disesuaikan per desain.</span>
-                                                </div>
-                                                <div class="casting-sub-box hidden" id="cewek-casting-group">
-                                                    <div class="form-row-two">
-                                                        <div class="form-group">
-                                                            <label for="cewek-cad-ref"><i class="fa-solid fa-cube"></i> Kode File CAD / .STL</label>
-                                                            <input type="text" id="cewek-cad-ref" placeholder="Misal: CAD-SOL-108W" />
-                                                        </div>
-                                                        <div class="form-group">
-                                                            <label for="cewek-casting-fee"><i class="fa-solid fa-fire"></i> Biaya Cetak Lilin &amp; Molding (Rp)</label>
-                                                            <input type="number" id="cewek-casting-fee" min="0" value="0" placeholder="0" />
-                                                        </div>
-                                                    </div>
-                                                </div>
-                                            </div>
                                             <div class="form-group">
                                                 <label for="cewek-engraving">Ukir Nama (Opsional)</label>
                                                 <input type="text" id="cewek-engraving" placeholder="Teks ukir nama" />
@@ -1087,15 +927,15 @@
                                     <div class="pricing-summary-card">
                                         <h4>Rincian Ring Cowok</h4>
                                         <div class="summary-line">
-                                            <span id="lbl-calc-cowok-metal">Bahan Logam (Berat x Rp/gr):</span>
+                                            <span>Bahan Logam (Berat x Rp/gr):</span>
                                             <span id="calc-cowok-metal-cost">Rp 0</span>
                                         </div>
                                         <div class="summary-line">
-                                            <span id="lbl-calc-cowok-custom">Biaya Jasa Custom:</span>
+                                            <span>Biaya Jasa Custom:</span>
                                             <span id="calc-cowok-custom-fee">Rp 0</span>
                                         </div>
                                         <div class="summary-line">
-                                            <span id="lbl-calc-cowok-extra">Biaya Repair Jasa:</span>
+                                            <span>Biaya Repair Jasa:</span>
                                             <span id="calc-cowok-repair-fee">Rp 0</span>
                                         </div>
                                         <div class="summary-line highlight-subtotal">
@@ -1107,15 +947,15 @@
                                     <div class="pricing-summary-card">
                                         <h4>Rincian Ring Cewek</h4>
                                         <div class="summary-line">
-                                            <span id="lbl-calc-cewek-metal">Bahan Logam (Berat x Rp/gr):</span>
+                                            <span>Bahan Logam (Berat x Rp/gr):</span>
                                             <span id="calc-cewek-metal-cost">Rp 0</span>
                                         </div>
                                         <div class="summary-line">
-                                            <span id="lbl-calc-cewek-custom">Biaya Jasa Custom:</span>
+                                            <span>Biaya Jasa Custom:</span>
                                             <span id="calc-cewek-custom-fee">Rp 0</span>
                                         </div>
                                         <div class="summary-line">
-                                            <span id="lbl-calc-cewek-extra">Biaya Repair Jasa:</span>
+                                            <span>Biaya Repair Jasa:</span>
                                             <span id="calc-cewek-repair-fee">Rp 0</span>
                                         </div>
                                         <div class="summary-line highlight-subtotal">
@@ -1158,7 +998,7 @@
                                 <div class="payment-upload-grid">
                                     <!-- Kartu Garansi Upload -->
                                     <div class="upload-box-card">
-                                        <h4 id="lbl-warranty-title"><i class="fa-solid fa-id-card"></i> Kartu Garansi <span id="lbl-warranty-note" style="font-size: 11px; font-weight: 500; color: var(--text-muted)">(Wajib Fisik Repair)</span></h4>
+                                        <h4><i class="fa-solid fa-id-card"></i> Kartu Garansi (Fisik)</h4>
                                         <div class="image-upload-wrapper">
                                             <div class="image-preview" id="warranty-image-preview">
                                                 <i class="fa-solid fa-cloud-arrow-up"></i>
@@ -1248,11 +1088,89 @@
                                         <i class="fa-regular fa-eye"></i> Preview Formulir
                                     </button>
                                     <button type="submit" class="premium-btn" id="btn-form-save">
-                                        <i class="fa-regular fa-floppy-disk"></i> <span id="btn-form-save-label">Simpan Transaksi Repair</span>
+                                        <i class="fa-regular fa-floppy-disk"></i> Simpan Transaksi Repair
                                     </button>
                                 </div>
                             </form>
                         </div>
+                            </div>
+
+                            <!-- SUB-TAB 3: SPRINT 4 (DYNAMIC PRICING, SKU BARCODE, POS, B2B & BUYBACK) -->
+                            <div class="admin-tab-pane" id="tab-sales-pos-b2b">
+                                <div class="premium-card">
+                                    <div class="section-card-toolbar" style="margin-bottom: 15px; flex-wrap: wrap; gap: 10px;">
+                                        <div>
+                                            <h3 style="margin-bottom: 4px"><i class="fa-solid fa-cash-register"></i> Dynamic Pricing, Katalog SKU Barcode, POS Retail, B2B &amp; Buyback</h3>
+                                            <p style="font-size: 13px; color: var(--text-muted)">Kelola kurs harian logam, stok barcode barang jadi, transaksi kasir POS, faktur B2B (<code>4-1104</code>/<code>4-1105</code>), dan buyback/retur (<code>4-1302</code>).</p>
+                                        </div>
+                                        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                                            <button type="button" class="premium-btn btn-sec font-compact" onclick="showDailyRateModal()">
+                                                <i class="fa-solid fa-chart-line"></i> Update Kurs Harian
+                                            </button>
+                                            <button type="button" class="premium-btn font-compact" onclick="showPosOrderModal()">
+                                                <i class="fa-solid fa-receipt"></i> Transaksi POS Kasir
+                                            </button>
+                                            <button type="button" class="premium-btn btn-sec font-compact" onclick="showB2bInvoiceModal()">
+                                                <i class="fa-solid fa-file-invoice"></i> Buat Faktur B2B
+                                            </button>
+                                            <button type="button" class="premium-btn btn-accent font-compact" onclick="showBuybackModal()">
+                                                <i class="fa-solid fa-rotate-left"></i> Input Buyback / Retur
+                                            </button>
+                                        </div>
+                                    </div>
+
+                                    <h4 style="margin: 0 0 8px 0; font-size: 13.5px;"><i class="fa-solid fa-coins"></i> Kurs Harian Logam Mulia (<code>daily_metal_rates</code>)</h4>
+                                    <div class="table-scroll-container" style="margin-bottom: 18px;">
+                                        <table class="premium-table font-compact" id="table-daily-rates">
+                                            <thead>
+                                                <tr>
+                                                    <th>ID Kurs</th>
+                                                    <th>Tanggal</th>
+                                                    <th>Logam</th>
+                                                    <th>Kurs Beli / gr</th>
+                                                    <th>Kurs Jual / gr</th>
+                                                    <th>Petugas</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody></tbody>
+                                        </table>
+                                    </div>
+
+                                    <h4 style="margin: 0 0 8px 0; font-size: 13.5px;"><i class="fa-solid fa-barcode"></i> Master Barcode Barang Jadi (<code>finished_goods_skus</code>)</h4>
+                                    <div class="table-scroll-container" style="margin-bottom: 18px;">
+                                        <table class="premium-table font-compact" id="table-finished-skus">
+                                            <thead>
+                                                <tr>
+                                                    <th>Barcode SKU</th>
+                                                    <th>Model / Logam</th>
+                                                    <th>Cabang</th>
+                                                    <th>Berat (gr)</th>
+                                                    <th>HPP Final</th>
+                                                    <th>Harga Kunci</th>
+                                                    <th>Status</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody></tbody>
+                                        </table>
+                                    </div>
+
+                                    <h4 style="margin: 0 0 8px 0; font-size: 13.5px;"><i class="fa-solid fa-receipt"></i> Riwayat Nota POS, Faktur B2B &amp; Buyback</h4>
+                                    <div class="table-scroll-container">
+                                        <table class="premium-table font-compact" id="table-pos-b2b-buyback">
+                                            <thead>
+                                                <tr>
+                                                    <th>No. Dokumen</th>
+                                                    <th>Tanggal</th>
+                                                    <th>Modul / Tipe</th>
+                                                    <th>Pelanggan / Mitra</th>
+                                                    <th>Total / Nilai (IDR)</th>
+                                                    <th>Status / Jalur</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody></tbody>
+                                        </table>
+                                    </div>
+                                </div>
                             </div>
                         </div>
                     </div>
@@ -1310,7 +1228,23 @@
                             </div>
                         </div>
 
-                        <div class="premium-card">
+                        <!-- Sprint 1 Sub-Navigation: Accounting, Ledger, Period Lock & SHA-256 Audit -->
+                        <div class="spk-view-switcher" style="margin-bottom: 18px;">
+                            <button class="spk-view-tab-btn active" id="btn-acc-tab-repairs" onclick="switchAccountingSubTab('repairs')">
+                                <i class="fa-solid fa-file-invoice-dollar"></i> Piutang & Pelunasan
+                            </button>
+                            <button class="spk-view-tab-btn" id="btn-acc-tab-ledger" onclick="switchAccountingSubTab('ledger')">
+                                <i class="fa-solid fa-book"></i> Buku Besar Dual-Satuan
+                            </button>
+                            <button class="spk-view-tab-btn" id="btn-acc-tab-periods" onclick="switchAccountingSubTab('periods')">
+                                <i class="fa-solid fa-lock"></i> Tutup Buku & Maker-Checker
+                            </button>
+                            <button class="spk-view-tab-btn" id="btn-acc-tab-audit" onclick="switchAccountingSubTab('audit')">
+                                <i class="fa-solid fa-shield-halved"></i> Log Audit SHA-256
+                            </button>
+                        </div>
+
+                        <div id="pane-acc-repairs" class="premium-card">
                             <div class="section-card-toolbar">
                                 <div>
                                     <h3 style="margin-bottom: 4px"><i class="fa-solid fa-file-invoice-dollar"></i> Daftar Penerimaan Piutang & Pelunasan</h3>
@@ -1327,16 +1261,8 @@
                                     <input
                                         type="text"
                                         id="accounting-search"
-                                        placeholder="Cari transaksi berdasarkan No. Transaksi, Nama Customer, No. WA..."
+                                        placeholder="Cari transaksi berdasarkan No. Repair, Nama Customer, No. WA..."
                                     />
-                                </div>
-                                <div class="filter-select-wrap">
-                                    <select id="acc-division-filter" title="Filter Divisi">
-                                        <option value="ALL">Semua Divisi</option>
-                                        <option value="REPAIR">Divisi Repair</option>
-                                        <option value="HANDMADE">Order Handmade</option>
-                                        <option value="CASTING">Order Casting</option>
-                                    </select>
                                 </div>
                                 <div class="filter-select-wrap">
                                     <select id="accounting-status-filter">
@@ -1353,7 +1279,7 @@
                                 <table class="premium-table">
                                     <thead>
                                         <tr>
-                                            <th>Nomor Transaksi</th>
+                                            <th>Nomor Repair</th>
                                             <th>Nama Customer</th>
                                             <th>Bukti Bayar / Fisik</th>
                                             <th>Total Tagihan</th>
@@ -1373,25 +1299,125 @@
                                 </table>
                             </div>
                         </div>
+
+                        <!-- Sub-tab 2: Buku Besar Dual-Satuan (JournalHeaders & JournalLines) -->
+                        <div id="pane-acc-ledger" class="premium-card hidden">
+                            <div class="section-card-toolbar" style="margin-bottom: 15px;">
+                                <div>
+                                    <h3 style="margin-bottom: 4px"><i class="fa-solid fa-book"></i> Buku Besar Dual-Satuan (IDR & Gram 3 Desimal)</h3>
+                                    <p style="font-size: 13px; color: var(--text-muted)">
+                                        Jurnal otomatis event-driven (Peleburan, Produksi, Pengadaan) yang seimbang dalam Rupiah dan Gramasi.
+                                    </p>
+                                </div>
+                                <div style="display: flex; gap: 8px; align-items: center;">
+                                    <select id="filter-ledger-event" onchange="renderAccountingLedgerTab()" style="padding: 7px 12px; border-radius: 6px; border: 1px solid var(--border-color); font-size: 12.5px;">
+                                        <option value="ALL">Semua Event Jurnal</option>
+                                        <option value="ALLOYING_BATCH">ALLOYING_BATCH (Peleburan)</option>
+                                        <option value="PRODUCTION_SETTLEMENT">PRODUCTION_SETTLEMENT (Produksi)</option>
+                                        <option value="PROCUREMENT_RESTOCK">PROCUREMENT_RESTOCK (Pengadaan)</option>
+                                    </select>
+                                </div>
+                            </div>
+                            <div class="table-scroll-container">
+                                <table class="premium-table font-compact" id="table-acc-journal-lines">
+                                    <thead>
+                                        <tr>
+                                            <th>ID Jurnal</th>
+                                            <th>Tanggal & Event</th>
+                                            <th>Akun COA</th>
+                                            <th>Debit (IDR)</th>
+                                            <th>Kredit (IDR)</th>
+                                            <th>Debit (Gram)</th>
+                                            <th>Kredit (Gram)</th>
+                                            <th>Keterangan / Memo</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <tr><td colspan="8" style="text-align:center; color:var(--text-muted);">Belum ada baris jurnal tercatat.</td></tr>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+
+                        <!-- Sub-tab 3: Tutup Buku & Maker-Checker -->
+                        <div id="pane-acc-periods" class="premium-card hidden">
+                            <div class="section-card-toolbar" style="margin-bottom: 15px; flex-wrap: wrap; gap: 12px;">
+                                <div>
+                                    <h3 style="margin-bottom: 4px"><i class="fa-solid fa-lock"></i> Kontrol Periode Tutup Buku & Antrean Maker-Checker</h3>
+                                    <p style="font-size: 13px; color: var(--text-muted)">
+                                        Kunci periode bulanan (<code>LOCKED_CLOSED</code>) untuk mencegah posting jurnal surut, serta proses persetujuan dua lapis.
+                                    </p>
+                                </div>
+                                <div style="display: flex; gap: 8px; align-items: center;">
+                                    <input type="month" id="period-lock-month-input" style="padding: 6px 10px; border-radius: 6px; border: 1px solid var(--border-color); font-size: 12.5px;" />
+                                    <button class="premium-btn btn-sm" onclick="handleTogglePeriodLock('LOCKED_CLOSED')">
+                                        <i class="fa-solid fa-lock"></i> Kunci Periode
+                                    </button>
+                                    <button class="premium-btn btn-sm btn-sec" onclick="handleTogglePeriodLock('OPEN')">
+                                        <i class="fa-solid fa-lock-open"></i> Buka Periode
+                                    </button>
+                                </div>
+                            </div>
+                            <div class="table-scroll-container">
+                                <table class="premium-table font-compact" id="table-acc-periods">
+                                    <thead>
+                                        <tr>
+                                            <th>ID</th>
+                                            <th>Tipe</th>
+                                            <th>Periode</th>
+                                            <th>Target</th>
+                                            <th>Pembuat / Checker</th>
+                                            <th>Status</th>
+                                            <th style="text-align:center;">Aksi</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <tr><td colspan="7" style="text-align:center; color:var(--text-muted);">Belum ada catatan periode atau antrean approval.</td></tr>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+
+                        <!-- Sub-tab 4: Immutable SHA-256 Audit Logs -->
+                        <div id="pane-acc-audit" class="premium-card hidden">
+                            <div class="section-card-toolbar" style="margin-bottom: 15px;">
+                                <div>
+                                    <h3 style="margin-bottom: 4px"><i class="fa-solid fa-shield-halved"></i> Jejak Audit Imutabel (SHA-256 Hash Chain)</h3>
+                                    <p style="font-size: 13px; color: var(--text-muted)">
+                                        Catatan append-only yang saling mengait dengan <code>prev_row_hash</code> SHA-256 untuk deteksi manipulasi data.
+                                    </p>
+                                </div>
+                                <span id="audit-chain-integrity-badge" class="badge success"><i class="fa-solid fa-link"></i> Rantai Hash Terverifikasi</span>
+                            </div>
+                            <div class="table-scroll-container">
+                                <table class="premium-table font-compact" id="table-acc-audit-logs">
+                                    <thead>
+                                        <tr>
+                                            <th>ID Log</th>
+                                            <th>Waktu</th>
+                                            <th>Aktor</th>
+                                            <th>Aksi</th>
+                                            <th>Target</th>
+                                            <th>Ringkasan</th>
+                                            <th>SHA-256 Hash (Prefix)</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <tr><td colspan="7" style="text-align:center; color:var(--text-muted);">Belum ada jejak audit tercatat.</td></tr>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
                     </div>
 
                     <!-- 4. PRODUCTION VIEW -->
                     <div id="production-panel" class="app-panel">
-                        <div class="panel-header-section" style="display: flex; justify-content: space-between; align-items: flex-end; flex-wrap: wrap; gap: 12px;">
-                            <div>
-                                <h1>Panel Manajemen Produksi &amp; Pengrajin</h1>
-                                <p>
-                                    Alokasi penugasan pengerjaan repair, order handmade &amp; casting ke workshop serta monitoring status produksi.
-                                </p>
-                            </div>
-                            <div class="filter-select-wrap" style="min-width: 200px;">
-                                <select id="prod-division-filter" title="Filter Divisi Produksi">
-                                    <option value="ALL">Semua Divisi (Repair + Order)</option>
-                                    <option value="REPAIR">Divisi Repair</option>
-                                    <option value="HANDMADE">Order Handmade</option>
-                                    <option value="CASTING">Order Casting</option>
-                                </select>
-                            </div>
+                        <div class="panel-header-section">
+                            <h1>Panel Manajemen Produksi & Pengrajin</h1>
+                            <p>
+                                Alokasi penugasan pengerjaan repair cincin ke pihak pengrajin (workshop) serta
+                                monitoring status pengerjaan.
+                            </p>
                         </div>
 
                         <!-- Inner Navigation Sub-Tabs -->
@@ -1407,6 +1433,9 @@
                             </button>
                             <button class="admin-tab-btn" data-tab="tab-productionjobs">
                                 <i class="fa-solid fa-scale-balanced"></i> Riwayat SPK & Susut
+                            </button>
+                            <button class="admin-tab-btn" data-tab="tab-prod-enterprise">
+                                <i class="fa-solid fa-diagram-project"></i> Pohon Cor, Routing &amp; QA/QC
                             </button>
                         </div>
 
@@ -1424,7 +1453,7 @@
                                 <table class="premium-table" id="table-production-designers">
                                     <thead>
                                         <tr>
-                                            <th>Nomor Transaksi</th>
+                                            <th>Nomor Repair</th>
                                             <th>Customer</th>
                                             <th>Desainer Ditugaskan</th>
                                             <th>Model Render Cincin (Co / Ce)</th>
@@ -1467,7 +1496,7 @@
                                 <table class="premium-table">
                                     <thead>
                                         <tr>
-                                            <th>Nomor Transaksi</th>
+                                            <th>Nomor Repair</th>
                                             <th>Cincin Cowok</th>
                                             <th>Cincin Cewek</th>
                                             <th>Penugasan Pengrajin</th>
@@ -1522,7 +1551,7 @@
                                 <table class="premium-table">
                                     <thead>
                                         <tr>
-                                            <th>Nomor Transaksi</th>
+                                            <th>Nomor Repair</th>
                                             <th>Workshop</th>
                                             <th>Deadline</th>
                                             <th>Status QA</th>
@@ -1569,7 +1598,7 @@
                                 <table class="premium-table">
                                     <thead>
                                         <tr>
-                                            <th>Nomor Transaksi</th>
+                                            <th>Nomor Repair</th>
                                             <th>Dicek QA Oleh</th>
                                             <th>Realpict</th>
                                             <th>Deadline</th>
@@ -1680,6 +1709,80 @@
                 </div>
             </div>
 
+            <!-- Sub-tab 5: Sprint 3 Enterprise Production (Casting Trees, Routing, Stone Usage & QA/QC) -->
+            <div class="admin-tab-pane" id="tab-prod-enterprise">
+                <div class="premium-card">
+                    <div class="section-card-toolbar" style="margin-bottom: 15px; flex-wrap: wrap; gap: 10px;">
+                        <div>
+                            <h3 style="margin-bottom: 4px"><i class="fa-solid fa-diagram-project"></i> Pohon Cor (Casting Trees), Routing Stasiun &amp; QA/QC Rework</h3>
+                            <p style="font-size: 13px; color: var(--text-muted)">Manajemen pohon cor masal, pemakaian batu permata, aturan susut dinamis, dan inspeksi QA/QC (<code>PASSED</code> / <code>FAIL_MICRO</code> / <code>FAIL_MACRO</code> <code>-R1</code>).</p>
+                        </div>
+                        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                            <button class="premium-btn font-compact" onclick="showCastingTreeModal()">
+                                <i class="fa-solid fa-tree"></i> Catat Pohon Cor
+                            </button>
+                            <button class="premium-btn btn-sec font-compact" onclick="showQaQcModal()">
+                                <i class="fa-solid fa-microscope"></i> Input Inspeksi QA/QC
+                            </button>
+                        </div>
+                    </div>
+
+                    <h4 style="margin: 0 0 8px 0; font-size: 13.5px;"><i class="fa-solid fa-tree"></i> Riwayat Pohon Cor (Casting Trees)</h4>
+                    <div class="table-scroll-container" style="margin-bottom: 20px;">
+                        <table class="premium-table font-compact" id="table-casting-trees">
+                            <thead>
+                                <tr>
+                                    <th>ID Pohon Cor</th>
+                                    <th>Tanggal</th>
+                                    <th>Logam</th>
+                                    <th>Berat Lilin (gr)</th>
+                                    <th>Logam Dituang (gr)</th>
+                                    <th>Sprue Kembali (gr)</th>
+                                    <th>Susut Cor (gr)</th>
+                                    <th>Status</th>
+                                </tr>
+                            </thead>
+                            <tbody></tbody>
+                        </table>
+                    </div>
+
+                    <h4 style="margin: 0 0 8px 0; font-size: 13.5px;"><i class="fa-solid fa-microscope"></i> Log Inspeksi QA/QC &amp; Rework (-R1)</h4>
+                    <div class="table-scroll-container" style="margin-bottom: 20px;">
+                        <table class="premium-table font-compact" id="table-qa-qc-inspections">
+                            <thead>
+                                <tr>
+                                    <th>ID Inspeksi</th>
+                                    <th>Work Order / SPK</th>
+                                    <th>Tahap</th>
+                                    <th>Hasil</th>
+                                    <th>SPK Rework (-R1)</th>
+                                    <th>Catatan</th>
+                                    <th>Inspektor</th>
+                                </tr>
+                            </thead>
+                            <tbody></tbody>
+                        </table>
+                    </div>
+
+                    <h4 style="margin: 0 0 8px 0; font-size: 13.5px;"><i class="fa-solid fa-sliders"></i> Master Aturan Susut &amp; Kalibrasi (<code>master_shrinkage_rules</code>)</h4>
+                    <div class="table-scroll-container">
+                        <table class="premium-table font-compact" id="table-shrinkage-rules">
+                            <thead>
+                                <tr>
+                                    <th>ID Aturan</th>
+                                    <th>Jalur Proses</th>
+                                    <th>Logam</th>
+                                    <th>Maks Susut (%)</th>
+                                    <th>Toleransi Kalibrasi (gr)</th>
+                                    <th>Status</th>
+                                </tr>
+                            </thead>
+                            <tbody></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
             <!-- 5. LOGISTIC VIEW -->
                     <div id="logistic-panel" class="app-panel">
                         <div class="panel-header-section">
@@ -1699,6 +1802,9 @@
                             </button>
                             <button class="admin-tab-btn" data-tab="tab-logistic-warehouse">
                                 <i class="fa-solid fa-box-open"></i> Gudang Packaging
+                            </button>
+                            <button class="admin-tab-btn" data-tab="tab-logistic-vault">
+                                <i class="fa-solid fa-vault"></i> Brankas Pusat, Batu &amp; Handmade
                             </button>
                             <button class="admin-tab-btn" data-tab="tab-logistic-procurement">
                                 <i class="fa-solid fa-cart-shopping"></i> Pengadaan (Restock PO)
@@ -1721,24 +1827,15 @@
                                         "
                                     >
                                         <div>
-                                            <h3 style="margin-bottom: 5px">Daftar Pengiriman Produk Selesai</h3>
+                                            <h3 style="margin-bottom: 5px">Daftar Pengiriman Cincin Selesai Repair</h3>
                                             <p style="font-size: 13px; color: var(--text-muted)">
-                                                Kelola pengiriman cincin repair &amp; order baru yang sudah lolos QC dan siap dikirim.
+                                                Kelola pengiriman cincin yang sudah selesai didelegasikan oleh bagian
+                                                produksi.
                                             </p>
                                         </div>
-                                        <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
-                                            <div class="filter-select-wrap">
-                                                <select id="log-division-filter" title="Filter Divisi Logistik">
-                                                    <option value="ALL">Semua Divisi</option>
-                                                    <option value="REPAIR">Divisi Repair</option>
-                                                    <option value="HANDMADE">Order Handmade</option>
-                                                    <option value="CASTING">Order Casting</option>
-                                                </select>
-                                            </div>
-                                            <button class="premium-btn" id="btn-logistic-print-collective">
-                                                <i class="fa-solid fa-print"></i> Cetak Surat Jalan &amp; Label Kolektif
-                                            </button>
-                                        </div>
+                                        <button class="premium-btn" id="btn-logistic-print-collective">
+                                            <i class="fa-solid fa-print"></i> Cetak Surat Jalan & Label Kolektif
+                                        </button>
                                     </div>
                                     <div class="table-scroll-container">
                                         <table class="premium-table">
@@ -1751,9 +1848,9 @@
                                                             class="logistic-checkbox"
                                                         />
                                                     </th>
-                                                    <th>Nomor Transaksi</th>
+                                                    <th>Nomor Repair</th>
                                                     <th>Customer</th>
-                                                    <th>Alamat &amp; Kota Tujuan</th>
+                                                    <th>Alamat & Kota Tujuan</th>
                                                     <th>Ekspedisi & Ongkir</th>
                                                     <th>Status Paket</th>
                                                     <th>Nomor Resi / Aksi Retur</th>
@@ -1862,6 +1959,84 @@
                                             <tbody></tbody>
                                         </table>
                                     </div>
+                                </div>
+                            </div>
+
+                            <!-- Sub-tab 3B: Brankas Pusat, Master Batu & Handmade Prep (Sprint 2) -->
+                            <div class="admin-tab-pane" id="tab-logistic-vault">
+                                <div class="admin-pane-header">
+                                    <div>
+                                        <h3 style="margin-bottom: 4px"><i class="fa-solid fa-vault"></i> Brankas Pusat (Inventory Lots) &amp; Persiapan Bahan Handmade</h3>
+                                        <p style="font-size: 13px; color: var(--text-muted)">Kontrol lot logam murni brankas pusat, master batu permata, dan penggilingan plat/kawat handmade (<code>1-2111</code>).</p>
+                                    </div>
+                                    <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                                        <button class="premium-btn font-compact" onclick="showVaultMutationModal()">
+                                            <i class="fa-solid fa-right-left"></i> Catat Mutasi Brankas
+                                        </button>
+                                        <button class="premium-btn btn-sec font-compact" onclick="showHandmadePrepModal()">
+                                            <i class="fa-solid fa-ring"></i> Catat Giling Plat / Kawat
+                                        </button>
+                                    </div>
+                                </div>
+
+                                <div class="premium-card" style="padding: 0; overflow-x: auto; margin-bottom: 20px;">
+                                    <table class="premium-table font-compact" id="table-vault-lots">
+                                        <thead>
+                                            <tr>
+                                                <th>ID Lot Brankas</th>
+                                                <th>Logam / Item</th>
+                                                <th>Jenis</th>
+                                                <th>Kadar (Purity)</th>
+                                                <th>Saldo Sisa (gr)</th>
+                                                <th>HPP / Gram</th>
+                                                <th>Status</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            <tr><td colspan="7" style="text-align:center; color:var(--text-muted);">Belum ada lot brankas tercatat.</td></tr>
+                                        </tbody>
+                                    </table>
+                                </div>
+
+                                <h4 style="margin: 0 0 10px 0; font-size: 14px;"><i class="fa-solid fa-gem"></i> Master Batu Permata (Berlian &amp; Zircon)</h4>
+                                <div class="premium-card" style="padding: 0; overflow-x: auto; margin-bottom: 20px;">
+                                    <table class="premium-table font-compact" id="table-master-gemstones">
+                                        <thead>
+                                            <tr>
+                                                <th>ID Batu</th>
+                                                <th>Nama / Spesifikasi</th>
+                                                <th>Tipe</th>
+                                                <th>Shape &amp; Ukuran</th>
+                                                <th>Stok (Carat)</th>
+                                                <th>Stok (Pcs)</th>
+                                                <th>HPP / Carat</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            <tr><td colspan="7" style="text-align:center; color:var(--text-muted);">Belum ada data batu permata.</td></tr>
+                                        </tbody>
+                                    </table>
+                                </div>
+
+                                <h4 style="margin: 0 0 10px 0; font-size: 14px;"><i class="fa-solid fa-sliders"></i> Riwayat Giling Plat &amp; Tarik Kawat Handmade (<code>1-2111</code>)</h4>
+                                <div class="premium-card" style="padding: 0; overflow-x: auto;">
+                                    <table class="premium-table font-compact" id="table-handmade-prep">
+                                        <thead>
+                                            <tr>
+                                                <th>ID Batch</th>
+                                                <th>Tanggal</th>
+                                                <th>Paduan Logam</th>
+                                                <th>Input Solid (gr)</th>
+                                                <th>Output Plat/Kawat (gr)</th>
+                                                <th>Scrap (gr)</th>
+                                                <th>Susut (gr)</th>
+                                                <th>Operator</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            <tr><td colspan="8" style="text-align:center; color:var(--text-muted);">Belum ada batch giling handmade.</td></tr>
+                                        </tbody>
+                                    </table>
                                 </div>
                             </div>
 
@@ -2073,6 +2248,7 @@
                             <button class="admin-tab-btn" data-tab="tab-formulas" data-category="manufacturing"><i class="fa-solid fa-flask"></i> Resep Formulasi</button>
                             <button class="admin-tab-btn" data-tab="tab-bundles" data-category="catalog"><i class="fa-solid fa-box-open"></i> Aturan Bundling</button>
                             <button class="admin-tab-btn" data-tab="tab-rawmaterials" data-category="manufacturing"><i class="fa-solid fa-gem"></i> Bahan Mentah Murni</button>
+                            <button class="admin-tab-btn" data-tab="tab-admin-hr-assets" data-category="operations"><i class="fa-solid fa-users-gear"></i> Aset &amp; Payroll SDM</button>
                         </div>
 
                         <!-- Admin Sub-Panel Containers -->
@@ -2323,6 +2499,49 @@
                                     <tbody></tbody>
                                 </table>
                             </div>
+
+                            <!-- Sub-tab 12: Sprint 4 Assets, Consumables & HR Payroll -->
+                            <div class="admin-tab-pane" id="tab-admin-hr-assets">
+                                <div class="admin-pane-header">
+                                    <div>
+                                        <h3 style="margin-bottom: 4px">Aset Tetap, Perlengkapan &amp; Payroll SDM</h3>
+                                        <p style="font-size: 13px; color: var(--text-muted)">Pencatatan consumables (<code>1-2141</code>/<code>42</code>), aset tetap (<code>1-4101</code>), gaji/borongan tukang (<code>2-1301</code>), dan komisi sales (<code>6-1102</code>).</p>
+                                    </div>
+                                    <button class="premium-btn font-compact" onclick="showHrPayrollModal()">
+                                        <i class="fa-solid fa-money-check-dollar"></i> Catat Payroll / Borongan
+                                    </button>
+                                </div>
+                                <h4 style="margin: 10px 0 8px 0; font-size: 13.5px;">Riwayat Payroll &amp; Borongan Pengrajin</h4>
+                                <table class="premium-table font-compact" id="table-hr-payroll" style="margin-bottom: 20px;">
+                                    <thead>
+                                        <tr>
+                                            <th>ID Payroll</th>
+                                            <th>Periode</th>
+                                            <th>Nama / Karyawan</th>
+                                            <th>Gaji Pokok</th>
+                                            <th>Borongan</th>
+                                            <th>Komisi Sales</th>
+                                            <th>Pot. Susut</th>
+                                            <th>Net Pay</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody></tbody>
+                                </table>
+                                <h4 style="margin: 10px 0 8px 0; font-size: 13.5px;">Daftar Aset Tetap &amp; Consumables</h4>
+                                <table class="premium-table font-compact" id="table-assets-consumables">
+                                    <thead>
+                                        <tr>
+                                            <th>ID Aset</th>
+                                            <th>Kategori</th>
+                                            <th>Nama Aset / Item</th>
+                                            <th>Qty</th>
+                                            <th>Nilai Perolehan</th>
+                                            <th>Akun COA</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody></tbody>
+                                </table>
+                            </div>
                         </div>
                     </div>
                 </div>
@@ -2404,7 +2623,7 @@
         <div id="print-modal" class="modal-overlay hidden">
             <div class="modal-card modal-large print-modal-card">
                 <div class="modal-header no-print">
-                    <h2 id="print-modal-title">Cetak Form / Nota Transaksi</h2>
+                    <h2>Cetak Form / Nota Repair</h2>
                     <button class="modal-close-btn" id="btn-close-print-modal">&times;</button>
                 </div>
                 <div class="modal-body printable-area" id="print-receipt-body">
@@ -2423,10 +2642,7 @@
         <div id="sales-detail-modal" class="modal-overlay hidden">
             <div class="modal-card modal-large" style="max-height: 90vh; overflow-y: auto">
                 <div class="modal-header">
-                    <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
-                        <h2 id="sd-modal-title"><i class="fa-solid fa-bars-progress"></i> Progress &amp; Detail Pelacakan Transaksi</h2>
-                        <span class="division-badge div-repair" id="sd-division-badge">REPAIR</span>
-                    </div>
+                    <h2><i class="fa-solid fa-bars-progress"></i> Progress & Detail Pelacakan Repair</h2>
                     <button class="modal-close-btn" id="btn-close-sales-detail-modal">&times;</button>
                 </div>
                 <div class="modal-body" id="sales-detail-modal-body">
@@ -2443,7 +2659,7 @@
                         </div>
                         <div class="stepper-step" id="step-3">
                             <div class="stepper-icon"><i class="fa-solid fa-cube"></i></div>
-                            <div class="stepper-label" id="stepper-label-3">Desain 3D / Wax</div>
+                            <div class="stepper-label">Desain 3D</div>
                         </div>
                         <div class="stepper-step" id="step-4">
                             <div class="stepper-icon"><i class="fa-solid fa-hammer"></i></div>
@@ -2504,9 +2720,8 @@
                                         Material: <span id="sd-cowok-mat">-</span> | Berat:
                                         <span id="sd-cowok-weight">-</span> gr | Ukuran:
                                         <span id="sd-cowok-size">-</span><br />
-                                        <span id="sd-cowok-type-row">Jenis: <span id="sd-cowok-type">-</span> | Gravir:
-                                        <span id="sd-cowok-engrave">-</span><br /></span>
-                                        <span id="sd-cowok-order-extra" class="hidden"></span>
+                                        Jenis: <span id="sd-cowok-type">-</span> | Gravir:
+                                        <span id="sd-cowok-engrave">-</span><br />
                                         Catatan: <span id="sd-cowok-notes">-</span>
                                     </div>
                                 </div>
@@ -2517,9 +2732,8 @@
                                         Material: <span id="sd-cewek-mat">-</span> | Berat:
                                         <span id="sd-cewek-weight">-</span> gr | Ukuran:
                                         <span id="sd-cewek-size">-</span><br />
-                                        <span id="sd-cewek-type-row">Jenis: <span id="sd-cewek-type">-</span> | Gravir:
-                                        <span id="sd-cewek-engrave">-</span><br /></span>
-                                        <span id="sd-cewek-order-extra" class="hidden"></span>
+                                        Jenis: <span id="sd-cewek-type">-</span> | Gravir:
+                                        <span id="sd-cewek-engrave">-</span><br />
                                         Catatan: <span id="sd-cewek-notes">-</span>
                                     </div>
                                 </div>
@@ -3032,6 +3246,371 @@
                 </div>
                 <div class="modal-footer">
                     <button class="premium-btn btn-sec" id="btn-close-sales-detail-modal-footer">Tutup Detail</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- 6B. VAULT MUTATION MODAL (SPRINT 2) -->
+        <div id="vault-mutation-modal" class="modal-overlay hidden">
+            <div class="modal-card modal-small">
+                <div class="modal-header">
+                    <h2><i class="fa-solid fa-vault"></i> Mutasi Brankas Pusat (Lot)</h2>
+                    <button class="modal-close-btn" onclick="document.getElementById('vault-mutation-modal').classList.add('hidden')">&times;</button>
+                </div>
+                <div class="modal-body">
+                    <div class="form-group">
+                        <label for="vm-direction">Arah Mutasi</label>
+                        <select id="vm-direction">
+                            <option value="IN">MASUK BRANKAS (IN)</option>
+                            <option value="OUT">KELUAR BRANKAS (OUT)</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label for="vm-lot-id">ID Lot (Kosongkan untuk lot baru saat IN)</label>
+                        <input type="text" id="vm-lot-id" placeholder="Misal: LOT-2026-001" />
+                    </div>
+                    <div class="form-group">
+                        <label for="vm-item-id">Bahan Mentah / Logam</label>
+                        <select id="vm-item-id"></select>
+                    </div>
+                    <div class="form-group" style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+                        <div>
+                            <label for="vm-weight">Berat (Gram)</label>
+                            <input type="number" id="vm-weight" step="0.001" min="0" placeholder="0.000" />
+                        </div>
+                        <div>
+                            <label for="vm-hpp">HPP / Gram (Rp)</label>
+                            <input type="number" id="vm-hpp" step="1" min="0" placeholder="0" />
+                        </div>
+                    </div>
+                    <div class="form-group">
+                        <label for="vm-purpose">Tujuan / Catatan</label>
+                        <input type="text" id="vm-purpose" placeholder="Misal: Setoran bahan murni / alokasi lebur" />
+                    </div>
+                    <div class="form-group" style="display:flex; align-items:center; gap:8px;">
+                        <input type="checkbox" id="vm-requires-approval" style="width:auto;" />
+                        <label for="vm-requires-approval" style="margin:0;">Ajukan Persetujuan Maker-Checker</label>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button class="premium-btn btn-sec" onclick="document.getElementById('vault-mutation-modal').classList.add('hidden')">Batal</button>
+                    <button class="premium-btn" onclick="submitVaultMutation()">Simpan Mutasi</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- 6C. HANDMADE PREP MODAL (SPRINT 2) -->
+        <div id="handmade-prep-modal" class="modal-overlay hidden">
+            <div class="modal-card modal-small">
+                <div class="modal-header">
+                    <h2><i class="fa-solid fa-sliders"></i> Giling Plat &amp; Tarik Kawat Handmade</h2>
+                    <button class="modal-close-btn" onclick="document.getElementById('handmade-prep-modal').classList.add('hidden')">&times;</button>
+                </div>
+                <div class="modal-body">
+                    <div class="form-group">
+                        <label for="hp-metal-id">Logam Paduan Sumber (Solid/Lempeng)</label>
+                        <select id="hp-metal-id"></select>
+                    </div>
+                    <div class="form-group">
+                        <label for="hp-input-gram">Berat Lempeng Masuk (Gram)</label>
+                        <input type="number" id="hp-input-gram" step="0.001" min="0" placeholder="0.000" />
+                    </div>
+                    <div class="form-group" style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+                        <div>
+                            <label for="hp-output-gram">Output Plat/Kawat (gr)</label>
+                            <input type="number" id="hp-output-gram" step="0.001" min="0" placeholder="0.000" />
+                        </div>
+                        <div>
+                            <label for="hp-scrap-gram">Scrap Sisa Giling (gr)</label>
+                            <input type="number" id="hp-scrap-gram" step="0.001" min="0" value="0" placeholder="0.000" />
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button class="premium-btn btn-sec" onclick="document.getElementById('handmade-prep-modal').classList.add('hidden')">Batal</button>
+                    <button class="premium-btn" onclick="submitHandmadePrep()">Proses &amp; Jurnal 1-2111</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- 6D. CASTING TREE MODAL (SPRINT 3) -->
+        <div id="casting-tree-modal" class="modal-overlay hidden">
+            <div class="modal-card modal-small">
+                <div class="modal-header">
+                    <h2><i class="fa-solid fa-tree"></i> Catat Pohon Cor (Casting Tree)</h2>
+                    <button class="modal-close-btn" onclick="document.getElementById('casting-tree-modal').classList.add('hidden')">&times;</button>
+                </div>
+                <div class="modal-body">
+                    <div class="form-group">
+                        <label for="ct-metal-id">Paduan Logam Cor</label>
+                        <select id="ct-metal-id"></select>
+                    </div>
+                    <div class="form-group" style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+                        <div>
+                            <label for="ct-wax-gram">Berat Lilin / Wax (gr)</label>
+                            <input type="number" id="ct-wax-gram" step="0.001" min="0" placeholder="0.000" />
+                        </div>
+                        <div>
+                            <label for="ct-poured-gram">Logam Dituang (gr)</label>
+                            <input type="number" id="ct-poured-gram" step="0.001" min="0" placeholder="0.000" />
+                        </div>
+                    </div>
+                    <div class="form-group">
+                        <label for="ct-sprue-gram">Sprue / Gagang Cor Kembali (gr)</label>
+                        <input type="number" id="ct-sprue-gram" step="0.001" min="0" value="0" placeholder="0.000" />
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button class="premium-btn btn-sec" onclick="document.getElementById('casting-tree-modal').classList.add('hidden')">Batal</button>
+                    <button class="premium-btn" onclick="submitCastingTree()">Simpan Pohon Cor</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- 6E. QA/QC INSPECTION MODAL (SPRINT 3) -->
+        <div id="qa-qc-inspection-modal" class="modal-overlay hidden">
+            <div class="modal-card modal-small">
+                <div class="modal-header">
+                    <h2><i class="fa-solid fa-microscope"></i> Input Inspeksi QA/QC</h2>
+                    <button class="modal-close-btn" onclick="document.getElementById('qa-qc-inspection-modal').classList.add('hidden')">&times;</button>
+                </div>
+                <div class="modal-body">
+                    <div class="form-group">
+                        <label for="qq-wo-id">Nomor Work Order / Repair</label>
+                        <input type="text" id="qq-wo-id" placeholder="Misal: REP-BEK-... atau WO-..." />
+                    </div>
+                    <div class="form-group" style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+                        <div>
+                            <label for="qq-stage">Tahap Inspeksi</label>
+                            <select id="qq-stage">
+                                <option value="MID_STAGE">MID_STAGE (Tengah Proses)</option>
+                                <option value="FINAL_QA">FINAL_QA (Akhir)</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label for="qq-result">Keputusan</label>
+                            <select id="qq-result">
+                                <option value="PASSED">PASSED (Lolos)</option>
+                                <option value="FAIL_MICRO">FAIL_MICRO (Mundur Tahap)</option>
+                                <option value="FAIL_MACRO">FAIL_MACRO (Bongkar &amp; Terbit -R1)</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="form-group">
+                        <label for="qq-notes">Catatan Temuan Inspeksi</label>
+                        <input type="text" id="qq-notes" placeholder="Misal: Kuku prong kurang simetris / pori halus" />
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button class="premium-btn btn-sec" onclick="document.getElementById('qa-qc-inspection-modal').classList.add('hidden')">Batal</button>
+                    <button class="premium-btn" onclick="submitQaQcInspection()">Simpan Hasil QA/QC</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- 6F. SPRINT 4 MODALS (DAILY RATE, POS, B2B, BUYBACK, HR PAYROLL) -->
+        <div id="daily-rate-modal" class="modal-overlay hidden">
+            <div class="modal-card modal-small">
+                <div class="modal-header">
+                    <h2><i class="fa-solid fa-chart-line"></i> Update Kurs Logam Harian</h2>
+                    <button class="modal-close-btn" onclick="document.getElementById('daily-rate-modal').classList.add('hidden')">&times;</button>
+                </div>
+                <div class="modal-body">
+                    <div class="form-group">
+                        <label for="dr-metal-id">Jenis Logam</label>
+                        <select id="dr-metal-id"></select>
+                    </div>
+                    <div class="form-group" style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+                        <div>
+                            <label for="dr-buy">Kurs Beli (Rp/gr)</label>
+                            <input type="number" id="dr-buy" step="1000" min="0" />
+                        </div>
+                        <div>
+                            <label for="dr-sell">Kurs Jual (Rp/gr)</label>
+                            <input type="number" id="dr-sell" step="1000" min="0" />
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button class="premium-btn btn-sec" onclick="document.getElementById('daily-rate-modal').classList.add('hidden')">Batal</button>
+                    <button class="premium-btn" onclick="submitDailyRate()">Simpan Kurs</button>
+                </div>
+            </div>
+        </div>
+
+        <div id="pos-order-modal" class="modal-overlay hidden">
+            <div class="modal-card modal-small">
+                <div class="modal-header">
+                    <h2><i class="fa-solid fa-receipt"></i> Input Transaksi POS Kasir</h2>
+                    <button class="modal-close-btn" onclick="document.getElementById('pos-order-modal').classList.add('hidden')">&times;</button>
+                </div>
+                <div class="modal-body">
+                    <div class="form-group">
+                        <label for="pos-type">Jenis Transaksi</label>
+                        <select id="pos-type">
+                            <option value="READY_STOCK_SALE">READY_STOCK_SALE (Penjualan Ready Stock)</option>
+                            <option value="PRE_ORDER_DP">PRE_ORDER_DP (Uang Muka PO)</option>
+                            <option value="PRE_ORDER_SETTLEMENT">PRE_ORDER_SETTLEMENT (Pelunasan PO)</option>
+                            <option value="FORFEIT_PO">FORFEIT_PO (Hangus DP 7-1201)</option>
+                        </select>
+                    </div>
+                    <div class="form-group" style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+                        <div>
+                            <label for="pos-customer">Nama Pelanggan</label>
+                            <input type="text" id="pos-customer" placeholder="Nama customer" />
+                        </div>
+                        <div>
+                            <label for="pos-sku">Barcode SKU (Opsional)</label>
+                            <input type="text" id="pos-sku" placeholder="Scan / Ketik SKU" />
+                        </div>
+                    </div>
+                    <div class="form-group" style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+                        <div>
+                            <label for="pos-total">Total Tagihan (Rp)</label>
+                            <input type="number" id="pos-total" step="1000" min="0" />
+                        </div>
+                        <div>
+                            <label for="pos-addon">Add-on Kemasan/Sertifikat (4-1202)</label>
+                            <input type="number" id="pos-addon" step="1000" min="0" value="0" />
+                        </div>
+                    </div>
+                    <div class="form-group">
+                        <label for="pos-affiliator">Kode Affiliator (Opsional, 6-1103)</label>
+                        <input type="text" id="pos-affiliator" placeholder="Misal: AFF-01" />
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button class="premium-btn btn-sec" onclick="document.getElementById('pos-order-modal').classList.add('hidden')">Batal</button>
+                    <button class="premium-btn" onclick="submitPosOrder()">Proses &amp; Jurnal POS</button>
+                </div>
+            </div>
+        </div>
+
+        <div id="b2b-invoice-modal" class="modal-overlay hidden">
+            <div class="modal-card modal-small">
+                <div class="modal-header">
+                    <h2><i class="fa-solid fa-file-invoice"></i> Buat Faktur B2B</h2>
+                    <button class="modal-close-btn" onclick="document.getElementById('b2b-invoice-modal').classList.add('hidden')">&times;</button>
+                </div>
+                <div class="modal-body">
+                    <div class="form-group">
+                        <label for="b2b-type">Skema B2B</label>
+                        <select id="b2b-type">
+                            <option value="OUTRIGHT_SALE">OUTRIGHT_SALE (Putus 4-1104)</option>
+                            <option value="CONSIGNMENT_SETTLE">CONSIGNMENT_SETTLE (Konsinyasi 4-1105)</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label for="b2b-partner">ID / Nama Mitra B2B</label>
+                        <input type="text" id="b2b-partner" placeholder="Misal: MITRA-TOKO-A" />
+                    </div>
+                    <div class="form-group" style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+                        <div>
+                            <label for="b2b-total">Total Faktur (Rp)</label>
+                            <input type="number" id="b2b-total" step="1000" min="0" />
+                        </div>
+                        <div>
+                            <label for="b2b-due">Jatuh Tempo</label>
+                            <input type="date" id="b2b-due" />
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button class="premium-btn btn-sec" onclick="document.getElementById('b2b-invoice-modal').classList.add('hidden')">Batal</button>
+                    <button class="premium-btn" onclick="submitB2bInvoice()">Terbitkan Faktur</button>
+                </div>
+            </div>
+        </div>
+
+        <div id="buyback-modal" class="modal-overlay hidden">
+            <div class="modal-card modal-small">
+                <div class="modal-header">
+                    <h2><i class="fa-solid fa-rotate-left"></i> Input Buyback / Retur Pelanggan</h2>
+                    <button class="modal-close-btn" onclick="document.getElementById('buyback-modal').classList.add('hidden')">&times;</button>
+                </div>
+                <div class="modal-body">
+                    <div class="form-group" style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+                        <div>
+                            <label for="bb-customer">Nama Customer</label>
+                            <input type="text" id="bb-customer" />
+                        </div>
+                        <div>
+                            <label for="bb-sku">Barcode SKU</label>
+                            <input type="text" id="bb-sku" />
+                        </div>
+                    </div>
+                    <div class="form-group" style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+                        <div>
+                            <label for="bb-price">Nilai Buyback (Rp)</label>
+                            <input type="number" id="bb-price" step="1000" min="0" />
+                        </div>
+                        <div>
+                            <label for="bb-admin">Potongan Admin 4-1302 (Rp)</label>
+                            <input type="number" id="bb-admin" step="1000" min="0" value="0" />
+                        </div>
+                    </div>
+                    <div class="form-group" style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+                        <div>
+                            <label for="bb-weight">Berat Fisik (gr)</label>
+                            <input type="number" id="bb-weight" step="0.001" min="0" />
+                        </div>
+                        <div>
+                            <label for="bb-path">Jalur Disposisi</label>
+                            <select id="bb-path">
+                                <option value="REPOLISH_RESELL">REPOLISH_RESELL (1-2404)</option>
+                                <option value="MELT_REFINING">MELT_REFINING (1-2405)</option>
+                            </select>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button class="premium-btn btn-sec" onclick="document.getElementById('buyback-modal').classList.add('hidden')">Batal</button>
+                    <button class="premium-btn" onclick="submitBuybackReturn()">Simpan Buyback</button>
+                </div>
+            </div>
+        </div>
+
+        <div id="hr-payroll-modal" class="modal-overlay hidden">
+            <div class="modal-card modal-small">
+                <div class="modal-header">
+                    <h2><i class="fa-solid fa-money-check-dollar"></i> Catat Payroll / Borongan SDM</h2>
+                    <button class="modal-close-btn" onclick="document.getElementById('hr-payroll-modal').classList.add('hidden')">&times;</button>
+                </div>
+                <div class="modal-body">
+                    <div class="form-group" style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+                        <div>
+                            <label for="hr-name">Nama Karyawan / Tukang</label>
+                            <input type="text" id="hr-name" />
+                        </div>
+                        <div>
+                            <label for="hr-role">Jabatan / Divisi</label>
+                            <input type="text" id="hr-role" placeholder="Misal: Tukang / Sales" />
+                        </div>
+                    </div>
+                    <div class="form-group" style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+                        <div>
+                            <label for="hr-base">Gaji Pokok (Rp)</label>
+                            <input type="number" id="hr-base" step="1000" min="0" value="0" />
+                        </div>
+                        <div>
+                            <label for="hr-piece">Borongan Tukang (Rp)</label>
+                            <input type="number" id="hr-piece" step="1000" min="0" value="0" />
+                        </div>
+                    </div>
+                    <div class="form-group" style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+                        <div>
+                            <label for="hr-comm">Komisi Sales 6-1102 (Rp)</label>
+                            <input type="number" id="hr-comm" step="1000" min="0" value="0" />
+                        </div>
+                        <div>
+                            <label for="hr-ded">Potongan Susut 1-3102 (Rp)</label>
+                            <input type="number" id="hr-ded" step="1000" min="0" value="0" />
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button class="premium-btn btn-sec" onclick="document.getElementById('hr-payroll-modal').classList.add('hidden')">Batal</button>
+                    <button class="premium-btn" onclick="submitHrPayroll()">Simpan &amp; Jurnal Payroll</button>
                 </div>
             </div>
         </div>
@@ -3663,6 +4242,19 @@
 
         <!-- Core App Logic Script -->
         <script src="app.js" defer></script>
+        <script>
+            function printReceiptContent() {
+                const content = document.getElementById('print-receipt-body').innerHTML;
+                const w = window.open('', '_blank', 'width=800,height=600');
+                w.document.write(`<!DOCTYPE html><html><head><title>Surat Jalan Sovia Jewelry</title>
+                <style>body{font-family:Arial,sans-serif;margin:0;padding:0;}@media print{body{margin:0;}}</style>
+                </head><body>${content}</body></html>`);
+                w.document.close();
+                w.focus();
+                w.print();
+                w.close();
+            }
+        </script>
         <script>
             // Register Service Worker for Offline-First Support
             if ('serviceWorker' in navigator) {

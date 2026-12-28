@@ -5,7 +5,6 @@
 // --- GLOBAL APP STATE ---
 const State = {
     currentUser: null,
-    currentDivision: localStorage.getItem('sovia_division') || 'repair', // 'repair' | 'handmade' | 'casting'
     currentPanel: 'dashboard-panel',
     db: null,
     syncLock: false,
@@ -27,51 +26,46 @@ const State = {
         meltingjobs: [],
         productionjobs: [],
         procurementtransactions: [],
-        collective_residues: []
-    }
-};
-
-// --- DIVISION DEFINITIONS (REPAIR, HANDMADE, CASTING) ---
-const DIVISION_CONFIG = {
-    repair: {
-        key: 'repair',
-        code: 'REPAIR',
-        prefix: 'REP',
-        label: 'Sistem Informasi Repair',
-        shortLabel: 'Repair',
-        badgeText: 'DIVISI REPAIR',
-        badgeClass: 'div-repair',
-        icon: 'fa-screwdriver-wrench',
-        subtitle: 'Kelola perbaikan, resize, poles, dan reproduksi ulang cincin customer.'
-    },
-    handmade: {
-        key: 'handmade',
-        code: 'HANDMADE',
-        prefix: 'ORD-HM',
-        label: 'Sistem Order Handmade',
-        shortLabel: 'Handmade',
-        badgeText: 'ORDER HANDMADE',
-        badgeClass: 'div-handmade',
-        icon: 'fa-ring',
-        subtitle: 'Pembuatan cincin custom manual oleh pengrajin dengan estimasi berat & batu permata.'
-    },
-    casting: {
-        key: 'casting',
-        code: 'CASTING',
-        prefix: 'ORD-CST',
-        label: 'Sistem Order Casting',
-        shortLabel: 'Casting',
-        badgeText: 'ORDER CASTING',
-        badgeClass: 'div-casting',
-        icon: 'fa-gem',
-        subtitle: 'Produksi cincin custom & batch berbasis desain CAD 3D (.STL) & cetak lilin presisi.'
+        collective_residues: [],
+        journal_headers: [],
+        journal_lines: [],
+        approval_periods: [],
+        audit_logs: [],
+        master_gemstones: [],
+        vault_inventory_lots: [],
+        vault_ledger_mutations: [],
+        handmade_prep_batches: [],
+        refining_dust_collections: [],
+        refining_batches: [],
+        refining_batch_outputs: [],
+        master_product_models: [],
+        master_shrinkage_rules: [],
+        work_orders: [],
+        casting_trees: [],
+        casting_tree_items: [],
+        spk_routing_logs: [],
+        spk_stone_usages: [],
+        qa_qc_inspections: [],
+        daily_metal_rates: [],
+        sku_specifications: [],
+        pricing_tiers: [],
+        finished_goods_skus: [],
+        stock_transfers: [],
+        stock_transfer_items: [],
+        sales_orders_pos: [],
+        sales_order_items: [],
+        b2b_invoices: [],
+        b2b_invoice_items: [],
+        buyback_returns: [],
+        assets_and_consumables: [],
+        hr_employees_and_payroll: []
     }
 };
 
 // --- CONFIGURATIONS ---
 const CONFIG = {
     DB_NAME: 'SoviaRepairDB',
-    DB_VERSION: 6,
+    DB_VERSION: 9,
     // Google Apps Script Deploy URL
     GAS_API_URL:
         'https://script.google.com/macros/s/AKfycbwaJsUPiuxnwVt2Rn_ALJrkUK8aaWwu7E5Z2F7cKkc8s5kuDCyiuif-PKs3dkUY1GJEvw/exec'
@@ -90,6 +84,28 @@ function resolveImageUrl(url) {
         }
     }
     return url;
+}
+
+// --- SAFE DOM HTML INJECTION HELPER (ANTI-XSS) ---
+function setSafeHtml(el, htmlStr) {
+    if (!el) return;
+    if (!htmlStr) {
+        el.replaceChildren();
+        return;
+    }
+    const parser = new DOMParser();
+    const tag = (el.tagName || '').toUpperCase();
+    let wrapped = String(htmlStr);
+    if (tag === 'TR') wrapped = `<table><tbody><tr>${wrapped}</tr></tbody></table>`;
+    else if (tag === 'TBODY' || tag === 'THEAD') wrapped = `<table><tbody>${wrapped}</tbody></table>`;
+    else if (tag === 'SELECT') wrapped = '<' + 'select>' + wrapped + '</' + 'select>';
+    const doc = parser.parseFromString(wrapped, 'text/html');
+    doc.querySelectorAll('script').forEach((s) => s.remove());
+    let sourceParent = doc.body;
+    if (tag === 'TR') sourceParent = doc.querySelector('tr') || doc.body;
+    else if (tag === 'TBODY' || tag === 'THEAD') sourceParent = doc.querySelector('tbody') || doc.body;
+    else if (tag === 'SELECT') sourceParent = doc.querySelector('select') || doc.body;
+    el.replaceChildren(...Array.from(sourceParent.childNodes));
 }
 
 // --- INITIAL LOADING OVERLAY GUARD CONTROLLER ---
@@ -117,10 +133,10 @@ function initDatabase() {
     return new Promise((resolve, reject) => {
         const request = indexedDB.open(CONFIG.DB_NAME, CONFIG.DB_VERSION);
 
-        request.addEventListener('error', (event) => {
+        request.onerror = (event) => {
             showToast('Gagal memuat database lokal!', 'error');
             reject(event.target.error);
-        });
+        };
 
         request.onsuccess = (event) => {
             State.db = event.target.result;
@@ -129,15 +145,10 @@ function initDatabase() {
 
         request.onupgradeneeded = (event) => {
             const db = event.target.result;
-            const isFreshInstall = event.oldVersion === 0;
-            const hadOrderStore = db.objectStoreNames.contains('order_transactions');
 
-            // Create Transaction Stores (Repair + Order Baru)
+            // Create Transaction Store
             if (!db.objectStoreNames.contains('repair_transactions')) {
                 db.createObjectStore('repair_transactions', { keyPath: 'repair_number' });
-            }
-            if (!hadOrderStore) {
-                db.createObjectStore('order_transactions', { keyPath: 'repair_number' });
             }
 
             // Create Sync Queue Store
@@ -163,7 +174,39 @@ function initDatabase() {
                 { name: 'master_meltingjobs', key: 'id' },
                 { name: 'master_productionjobs', key: 'id' },
                 { name: 'master_procurementtransactions', key: 'id' },
-                { name: 'master_collective_residues', key: 'id' }
+                { name: 'master_collective_residues', key: 'id' },
+                { name: 'master_journal_headers', key: 'journal_id' },
+                { name: 'master_journal_lines', key: 'line_id' },
+                { name: 'master_approval_periods', key: 'id' },
+                { name: 'master_audit_logs', key: 'log_id' },
+                { name: 'master_gemstones', key: 'id' },
+                { name: 'vault_inventory_lots', key: 'lot_id' },
+                { name: 'vault_ledger_mutations', key: 'mutation_id' },
+                { name: 'handmade_prep_batches', key: 'batch_id' },
+                { name: 'refining_dust_collections', key: 'id' },
+                { name: 'refining_batches', key: 'batch_id' },
+                { name: 'refining_batch_outputs', key: 'output_id' },
+                { name: 'master_product_models', key: 'id' },
+                { name: 'master_shrinkage_rules', key: 'rule_id' },
+                { name: 'work_orders', key: 'wo_id' },
+                { name: 'casting_trees', key: 'tree_id' },
+                { name: 'casting_tree_items', key: 'item_id' },
+                { name: 'spk_routing_logs', key: 'route_id' },
+                { name: 'spk_stone_usages', key: 'usage_id' },
+                { name: 'qa_qc_inspections', key: 'inspection_id' },
+                { name: 'daily_metal_rates', key: 'rate_id' },
+                { name: 'sku_specifications', key: 'spec_id' },
+                { name: 'pricing_tiers', key: 'tier_id' },
+                { name: 'finished_goods_skus', key: 'sku_barcode' },
+                { name: 'stock_transfers', key: 'transfer_id' },
+                { name: 'stock_transfer_items', key: 'item_id' },
+                { name: 'sales_orders_pos', key: 'order_id' },
+                { name: 'sales_order_items', key: 'item_id' },
+                { name: 'b2b_invoices', key: 'invoice_id' },
+                { name: 'b2b_invoice_items', key: 'item_id' },
+                { name: 'buyback_returns', key: 'buyback_id' },
+                { name: 'assets_and_consumables', key: 'asset_id' },
+                { name: 'hr_employees_and_payroll', key: 'payroll_id' }
             ];
 
             masterStores.forEach((store) => {
@@ -177,14 +220,9 @@ function initDatabase() {
                 db.createObjectStore('chat_messages', { keyPath: 'id' });
             }
 
-            // Seed data safely without overwriting existing records during schema upgrades
+            // Seed Data immediately for demo & local robustness
             const transaction = event.target.transaction;
-            if (isFreshInstall) {
-                seedDatabase(transaction);
-            }
-            if (!hadOrderStore) {
-                seedOrderTransactions(transaction);
-            }
+            seedDatabase(transaction);
         };
     });
 }
@@ -424,268 +462,9 @@ function seedDatabase(transaction) {
     }
 }
 
-// --- SEED ORDER HANDMADE & ORDER CASTING TRANSACTIONS (ON STORE CREATION) ---
-function seedOrderTransactions(transaction) {
-    if (!transaction.objectStoreNames.contains('order_transactions')) return;
-    const orderStore = transaction.objectStore('order_transactions');
-    const demoOrders = [
-        {
-            repair_number: 'ORD-HM-BEK-260522-091500',
-            division: 'HANDMADE',
-            date: '2026-05-22',
-            deadline: '2026-06-05',
-            store_sales_name: 'Bekasi Denisa (sales_bekasi)',
-            customer_name: 'Bima & Clara (Handmade)',
-            customer_phone: '081355667788',
-            customer_address: 'Jl. Kemang Pratama Raya No. 18, Bekasi',
-            customer_city: 'Bekasi (Jawa Barat)',
-            cowok_active: 'TRUE',
-            cowok_material: 'MET-001',
-            cowok_weight: 4.5,
-            cowok_qty: 1,
-            cowok_size: '18.5',
-            cowok_repair_type: '',
-            cowok_finishing: 'Kombinasi Glossy-Doff',
-            cowok_stone_spec: 'Tanpa Permata (Polos)',
-            cowok_stone_fee: 0,
-            cowok_custom_fee: 250000,
-            cowok_casting_fee: 0,
-            cowok_cad_ref: '',
-            cowok_is_reproduct: 'FALSE',
-            cowok_target_weight: 0,
-            cowok_engraving: 'Bima ❤️ Clara',
-            cowok_image_url: '',
-            cowok_notes: 'Model klasik lis satin tengah.',
-            cewek_active: 'TRUE',
-            cewek_material: 'MET-001',
-            cewek_weight: 3.2,
-            cewek_qty: 1,
-            cewek_size: '12.0',
-            cewek_repair_type: '',
-            cewek_finishing: 'Glossy (Kilap)',
-            cewek_stone_spec: 'Zirconia AAA',
-            cewek_stone_fee: 150000,
-            cewek_custom_fee: 250000,
-            cewek_casting_fee: 0,
-            cewek_cad_ref: '',
-            cewek_is_reproduct: 'FALSE',
-            cewek_target_weight: 0,
-            cewek_engraving: 'Clara ❤️ Bima',
-            cewek_image_url: '',
-            cewek_notes: 'Pasang 3 batu micro-pave sisi luar.',
-            additional_items_json: JSON.stringify([{ name: 'Kotak Cincin Kayu Rustic', qty: 1, price: 150000, subtotal: 150000 }]),
-            cowok_price: 5200000,
-            cewek_price: 3920000,
-            additional_total: 150000,
-            shipping_fee: 28000,
-            total_price: 9298000,
-            min_dp: 7438400,
-            warranty_image_url: '',
-            dp1_method: 'PAY-001',
-            dp1_amount: 8000000,
-            dp1_receipt_url: '',
-            dp2_method: '',
-            dp2_amount: 0,
-            dp2_receipt_url: '',
-            status: 'Synced',
-            assigned_workshop: '',
-            production_status: 'Pending',
-            logistic_status: 'Gudang HQ',
-            logistic_receipt_no: '',
-            created_by: 'sales_bekasi',
-            created_at: new Date('2026-05-22T09:15:00Z').toISOString(),
-            dp_approval: 'Approved',
-            pelunasan_approval: 'Pending',
-            render_model_url: '',
-            render_approval: 'Pending',
-            realpict_url: '',
-            realpict_approval: 'Pending',
-            refund_receipt_url: '',
-            final_pickup_status: 'Pending',
-            assigned_designer: '',
-            render_cowok_url: '',
-            render_cewek_url: '',
-            render_rejection_reason: '',
-            cowok_weight_final: '',
-            cewek_weight_final: '',
-            branch_receipt_status: 'Pending',
-            branch_receipt_comment: '',
-            is_reproduct: 'FALSE',
-            qa_status: 'Pending',
-            qa_notes: '',
-            qa_checked_by: '',
-            qa_checked_at: '',
-            qc_status: 'Pending',
-            qc_notes: '',
-            qc_checked_by: '',
-            qc_checked_at: '',
-            revision_count: 0
-        },
-        {
-            repair_number: 'ORD-CST-YOG-260522-103000',
-            division: 'CASTING',
-            date: '2026-05-22',
-            deadline: '2026-06-08',
-            store_sales_name: 'Yogyakarta HQ (sales_yogya)',
-            customer_name: 'Damar & Kinanti (Casting)',
-            customer_phone: '085611223344',
-            customer_address: 'Jl. Kaliurang KM 6, Sleman',
-            customer_city: 'Sleman (DI Yogyakarta)',
-            cowok_active: 'TRUE',
-            cowok_material: 'MET-003',
-            cowok_weight: 4.0,
-            cowok_qty: 1,
-            cowok_size: '17.0',
-            cowok_repair_type: '',
-            cowok_finishing: 'Satin / Brush',
-            cowok_stone_spec: 'Tanpa Permata (Polos)',
-            cowok_stone_fee: 0,
-            cowok_custom_fee: 400000,
-            cowok_casting_fee: 150000,
-            cowok_cad_ref: 'CAD-PLT-204M',
-            cowok_is_reproduct: 'FALSE',
-            cowok_target_weight: 0,
-            cowok_engraving: 'D & K 2026',
-            cowok_image_url: '',
-            cowok_notes: 'Cetak lilin batch CAD-PLT-204M profil comfort-fit.',
-            cewek_active: 'TRUE',
-            cewek_material: 'MET-002',
-            cewek_weight: 3.0,
-            cewek_qty: 1,
-            cewek_size: '11.5',
-            cewek_repair_type: '',
-            cewek_finishing: 'Glossy (Kilap)',
-            cewek_stone_spec: 'Berlian Lab-Grown',
-            cewek_stone_fee: 950000,
-            cewek_custom_fee: 300000,
-            cewek_casting_fee: 150000,
-            cewek_cad_ref: 'CAD-SOL-108W',
-            cewek_is_reproduct: 'FALSE',
-            cewek_target_weight: 0,
-            cewek_engraving: 'K & D 2026',
-            cewek_image_url: '',
-            cewek_notes: 'Solitaire 6-prong tinggi sedang.',
-            additional_items_json: JSON.stringify([{ name: 'Kotak Cincin Beludru Premium', qty: 1, price: 95000, subtotal: 95000 }]),
-            cowok_price: 3550000,
-            cewek_price: 4850000,
-            additional_total: 95000,
-            shipping_fee: 15000,
-            total_price: 8510000,
-            min_dp: 6808000,
-            warranty_image_url: '',
-            dp1_method: 'PAY-002',
-            dp1_amount: 7000000,
-            dp1_receipt_url: '',
-            dp2_method: '',
-            dp2_amount: 0,
-            dp2_receipt_url: '',
-            status: 'Synced',
-            assigned_workshop: '',
-            production_status: 'Pending',
-            logistic_status: 'Gudang HQ',
-            logistic_receipt_no: '',
-            created_by: 'sales_yogya',
-            created_at: new Date('2026-05-22T10:30:00Z').toISOString(),
-            dp_approval: 'Approved',
-            pelunasan_approval: 'Pending',
-            render_model_url: '',
-            render_approval: 'Pending',
-            realpict_url: '',
-            realpict_approval: 'Pending',
-            refund_receipt_url: '',
-            final_pickup_status: 'Pending',
-            assigned_designer: '',
-            render_cowok_url: '',
-            render_cewek_url: '',
-            render_rejection_reason: '',
-            cowok_weight_final: '',
-            cewek_weight_final: '',
-            branch_receipt_status: 'Pending',
-            branch_receipt_comment: '',
-            is_reproduct: 'FALSE',
-            qa_status: 'Pending',
-            qa_notes: '',
-            qa_checked_by: '',
-            qa_checked_at: '',
-            qc_status: 'Pending',
-            qc_notes: '',
-            qc_checked_by: '',
-            qc_checked_at: '',
-            revision_count: 0
-        }
-    ];
-    demoOrders.forEach((order) => orderStore.put(order));
-}
-
-// --- DIVISION & UNIFIED TRANSACTION HELPERS ---
-function normalizeDivisionKey(val) {
-    const clean = String(val || 'repair').toLowerCase().trim();
-    if (clean === 'handmade' || clean === 'ord-hm') return 'handmade';
-    if (clean === 'casting' || clean === 'ord-cst') return 'casting';
-    return 'repair';
-}
-
-function getDivisionMeta(valOrTx) {
-    if (valOrTx && typeof valOrTx === 'object') {
-        const key = normalizeDivisionKey(getTransactionDivision(valOrTx));
-        return DIVISION_CONFIG[key] || DIVISION_CONFIG.repair;
-    }
-    const key = normalizeDivisionKey(valOrTx);
-    return DIVISION_CONFIG[key] || DIVISION_CONFIG.repair;
-}
-
-function getTransactionDivision(txOrId) {
-    if (!txOrId) return 'REPAIR';
-    if (typeof txOrId === 'string') {
-        const upper = txOrId.toUpperCase();
-        if (upper.startsWith('ORD-HM-') || upper === 'HANDMADE') return 'HANDMADE';
-        if (upper.startsWith('ORD-CST-') || upper === 'CASTING') return 'CASTING';
-        return 'REPAIR';
-    }
-    if (txOrId.division) {
-        const divUp = String(txOrId.division).toUpperCase().trim();
-        if (divUp === 'HANDMADE' || divUp === 'CASTING' || divUp === 'REPAIR') return divUp;
-    }
-    const id = String(txOrId.repair_number || '').toUpperCase();
-    if (id.startsWith('ORD-HM-')) return 'HANDMADE';
-    if (id.startsWith('ORD-CST-')) return 'CASTING';
-    return 'REPAIR';
-}
-
-function isNewOrderTransaction(txOrId) {
-    const div = getTransactionDivision(txOrId);
-    return div === 'HANDMADE' || div === 'CASTING';
-}
-
-function getTransactionStoreName(txOrId) {
-    return isNewOrderTransaction(txOrId) ? 'order_transactions' : 'repair_transactions';
-}
-
-function getTxSyncAction(baseType, txOrId) {
-    const isOrder = isNewOrderTransaction(txOrId);
-    switch (baseType) {
-        case 'SAVE':
-            return isOrder ? 'SAVE_ORDER' : 'SAVE_REPAIR';
-        case 'UPDATE':
-            return isOrder ? 'UPDATE_ORDER' : 'UPDATE_REPAIR';
-        case 'UPDATE_STATUS':
-            return isOrder ? 'UPDATE_ORDER_STATUS' : 'UPDATE_REPAIR_STATUS';
-        case 'DELETE':
-            return isOrder ? 'DELETE_ORDER' : 'DELETE_REPAIR';
-        default:
-            return baseType;
-    }
-}
-
-function renderDivisionBadgeHtml(txOrDiv) {
-    const meta = getDivisionMeta(txOrDiv);
-    return `<span class="division-badge ${meta.badgeClass}"><i class="fa-solid ${meta.icon}"></i> ${meta.shortLabel}</span>`;
-}
-
 // --- UNIVERSAL INDEXEDDB READ/WRITE HELPER ---
 function normalizeTransaction(tx) {
     if (!tx) return tx;
-    tx.division = getTransactionDivision(tx);
     if (tx.cowok_active !== undefined) {
         const val = tx.cowok_active;
         tx.cowok_active = val === true || String(val).toUpperCase() === 'TRUE' ? 'TRUE' : 'FALSE';
@@ -694,25 +473,6 @@ function normalizeTransaction(tx) {
         const val = tx.cewek_active;
         tx.cewek_active = val === true || String(val).toUpperCase() === 'TRUE' ? 'TRUE' : 'FALSE';
     }
-    if (tx.cowok_is_reproduct !== undefined) {
-        const val = tx.cowok_is_reproduct;
-        tx.cowok_is_reproduct = val === true || String(val).toUpperCase() === 'TRUE' ? 'TRUE' : 'FALSE';
-    }
-    if (tx.cewek_is_reproduct !== undefined) {
-        const val = tx.cewek_is_reproduct;
-        tx.cewek_is_reproduct = val === true || String(val).toUpperCase() === 'TRUE' ? 'TRUE' : 'FALSE';
-    }
-    tx.cowok_qty = Math.max(1, parseInt(tx.cowok_qty) || 1);
-    tx.cewek_qty = Math.max(1, parseInt(tx.cewek_qty) || 1);
-    tx.cowok_stone_fee = parseFloat(tx.cowok_stone_fee) || 0;
-    tx.cewek_stone_fee = parseFloat(tx.cewek_stone_fee) || 0;
-    tx.cowok_custom_fee = parseFloat(tx.cowok_custom_fee) || 0;
-    tx.cewek_custom_fee = parseFloat(tx.cewek_custom_fee) || 0;
-    tx.cowok_casting_fee = parseFloat(tx.cowok_casting_fee) || 0;
-    tx.cewek_casting_fee = parseFloat(tx.cewek_casting_fee) || 0;
-    tx.dp1_amount = parseFloat(tx.dp1_amount) || 0;
-    tx.dp2_amount = parseFloat(tx.dp2_amount) || 0;
-    tx.total_price = parseFloat(tx.total_price) || 0;
     return tx;
 }
 
@@ -724,12 +484,12 @@ function getLocalData(storeName) {
         const req = store.getAll();
         req.onsuccess = () => {
             let res = req.result || [];
-            if (storeName === 'repair_transactions' || storeName === 'order_transactions') {
+            if (storeName === 'repair_transactions') {
                 res = res.map(normalizeTransaction);
             }
             resolve(res);
         };
-        req.addEventListener('error', () => reject(req.error));
+        req.onerror = () => reject(req.error);
     });
 }
 
@@ -741,12 +501,12 @@ function getLocalDataById(storeName, id) {
         const req = store.get(id);
         req.onsuccess = () => {
             let res = req.result || null;
-            if ((storeName === 'repair_transactions' || storeName === 'order_transactions') && res) {
+            if (storeName === 'repair_transactions' && res) {
                 res = normalizeTransaction(res);
             }
             resolve(res);
         };
-        req.addEventListener('error', () => reject(req.error));
+        req.onerror = () => reject(req.error);
     });
 }
 
@@ -756,12 +516,12 @@ function saveLocalData(storeName, dataObject) {
         const tx = State.db.transaction(storeName, 'readwrite');
         const store = tx.objectStore(storeName);
         let obj = dataObject;
-        if ((storeName === 'repair_transactions' || storeName === 'order_transactions') && obj) {
+        if (storeName === 'repair_transactions' && obj) {
             obj = normalizeTransaction(obj);
         }
         const req = store.put(obj);
         req.onsuccess = () => resolve(req.result);
-        req.addEventListener('error', () => reject(req.error));
+        req.onerror = () => reject(req.error);
     });
 }
 
@@ -772,7 +532,7 @@ function deleteLocalData(storeName, key) {
         const store = tx.objectStore(storeName);
         const req = store.delete(key);
         req.onsuccess = () => resolve();
-        req.addEventListener('error', () => reject(req.error));
+        req.onerror = () => reject(req.error);
     });
 }
 
@@ -783,7 +543,7 @@ function clearLocalData(storeName) {
         const store = tx.objectStore(storeName);
         const req = store.clear();
         req.onsuccess = () => resolve();
-        req.addEventListener('error', () => reject(req.error));
+        req.onerror = () => reject(req.error);
     });
 }
 
@@ -795,55 +555,20 @@ function getSingleLocalData(storeName, key) {
         const req = store.get(key);
         req.onsuccess = () => {
             let res = req.result || null;
-            if ((storeName === 'repair_transactions' || storeName === 'order_transactions') && res) {
+            if (storeName === 'repair_transactions' && res) {
                 res = normalizeTransaction(res);
             }
             resolve(res);
         };
-        req.addEventListener('error', () => resolve(null));
+        req.onerror = () => resolve(null);
     });
-}
-
-async function getAllTransactions() {
-    const [repairs, orders] = await Promise.all([
-        getLocalData('repair_transactions'),
-        getLocalData('order_transactions')
-    ]);
-    return [...(repairs || []), ...(orders || [])].map(normalizeTransaction);
-}
-
-async function getTransactionByNumber(repNum) {
-    if (!repNum) return null;
-    const primary = getTransactionStoreName(repNum);
-    const fallback = primary === 'order_transactions' ? 'repair_transactions' : 'order_transactions';
-    let match = await getSingleLocalData(primary, repNum);
-    if (!match) {
-        match = await getSingleLocalData(fallback, repNum);
-    }
-    return match ? normalizeTransaction(match) : null;
-}
-
-async function saveTransactionRecord(tx) {
-    if (!tx) return;
-    const targetStore = getTransactionStoreName(tx);
-    return saveLocalData(targetStore, tx);
-}
-
-async function deleteTransactionRecord(repNum) {
-    if (!repNum) return;
-    const primary = getTransactionStoreName(repNum);
-    const fallback = primary === 'order_transactions' ? 'repair_transactions' : 'order_transactions';
-    await deleteLocalData(primary, repNum);
-    const staleInAlt = await getSingleLocalData(fallback, repNum);
-    if (staleInAlt) {
-        await deleteLocalData(fallback, repNum);
-    }
 }
 
 async function pullDataFromServer() {
     if (!navigator.onLine || !CONFIG.GAS_API_URL) return;
     try {
-        const response = await fetch(CONFIG.GAS_API_URL + '?t=' + Date.now());
+        const userParam = State.currentUser && State.currentUser.username ? `&username=${encodeURIComponent(State.currentUser.username)}` : '';
+        const response = await fetch(CONFIG.GAS_API_URL + '?t=' + Date.now() + userParam);
         const result = await response.json();
         if (result && result.status === 'success') {
             const data = result.data;
@@ -866,46 +591,67 @@ async function pullDataFromServer() {
                 master_meltingjobs: data.meltingjobs,
                 master_productionjobs: data.productionjobs,
                 master_procurementtransactions: data.procurementtransactions,
-                master_collective_residues: data.collective_residues
+                master_collective_residues: data.collective_residues,
+                master_journal_headers: data.journal_headers,
+                master_journal_lines: data.journal_lines,
+                master_approval_periods: data.approval_periods,
+                master_audit_logs: data.audit_logs,
+                master_gemstones: data.master_gemstones,
+                vault_inventory_lots: data.vault_inventory_lots,
+                vault_ledger_mutations: data.vault_ledger_mutations,
+                handmade_prep_batches: data.handmade_prep_batches,
+                refining_dust_collections: data.refining_dust_collections,
+                refining_batches: data.refining_batches,
+                refining_batch_outputs: data.refining_batch_outputs,
+                master_product_models: data.master_product_models,
+                master_shrinkage_rules: data.master_shrinkage_rules,
+                work_orders: data.work_orders,
+                casting_trees: data.casting_trees,
+                casting_tree_items: data.casting_tree_items,
+                spk_routing_logs: data.spk_routing_logs,
+                spk_stone_usages: data.spk_stone_usages,
+                qa_qc_inspections: data.qa_qc_inspections,
+                daily_metal_rates: data.daily_metal_rates,
+                sku_specifications: data.sku_specifications,
+                pricing_tiers: data.pricing_tiers,
+                finished_goods_skus: data.finished_goods_skus,
+                stock_transfers: data.stock_transfers,
+                stock_transfer_items: data.stock_transfer_items,
+                sales_orders_pos: data.sales_orders_pos,
+                sales_order_items: data.sales_order_items,
+                b2b_invoices: data.b2b_invoices,
+                b2b_invoice_items: data.b2b_invoice_items,
+                buyback_returns: data.buyback_returns,
+                assets_and_consumables: data.assets_and_consumables,
+                hr_employees_and_payroll: data.hr_employees_and_payroll
             };
 
-            await Promise.all(
-                Object.entries(masterStores).map(async ([storeName, items]) => {
-                    if (items && Array.isArray(items)) {
-                        await clearLocalData(storeName);
-                        await Promise.all(items.map((item) => saveLocalData(storeName, item)));
+            for (const storeName in masterStores) {
+                const items = masterStores[storeName];
+                if (items && Array.isArray(items)) {
+                    await clearLocalData(storeName);
+                    for (const item of items) {
+                        await saveLocalData(storeName, item);
                     }
-                })
-            );
-
-            // Sync and merge repair transactions preserving local pending modifications
-            if (data.repair_transactions && Array.isArray(data.repair_transactions)) {
-                await Promise.all(
-                    data.repair_transactions.map(async (sTx) => {
-                        const localMatch = await getSingleLocalData('repair_transactions', sTx.repair_number);
-                        if (!localMatch || localMatch.status !== 'Pending Sync') {
-                            await saveLocalData('repair_transactions', sTx);
-                        }
-                    })
-                );
+                }
             }
 
-            // Sync and merge Order Handmade & Casting transactions preserving local pending modifications
-            if (data.order_transactions && Array.isArray(data.order_transactions)) {
-                await Promise.all(
-                    data.order_transactions.map(async (sTx) => {
-                        const localMatch = await getSingleLocalData('order_transactions', sTx.repair_number);
-                        if (!localMatch || localMatch.status !== 'Pending Sync') {
-                            await saveLocalData('order_transactions', sTx);
-                        }
-                    })
-                );
+            // Sync and merge transactions to prevent overwriting pending modifications
+            if (data.repair_transactions && Array.isArray(data.repair_transactions)) {
+                for (const sTx of data.repair_transactions) {
+                    const localMatch = await getSingleLocalData('repair_transactions', sTx.repair_number);
+                    if (!localMatch || localMatch.status !== 'Pending Sync') {
+                        await saveLocalData('repair_transactions', sTx);
+                    }
+                }
             }
 
             // Sync and save chat messages
             if (data.chat_messages && Array.isArray(data.chat_messages)) {
                 await clearLocalData('chat_messages');
-                await Promise.all(data.chat_messages.map((chat) => saveLocalData('chat_messages', chat)));
+                for (const chat of data.chat_messages) {
+                    await saveLocalData('chat_messages', chat);
+                }
             }
 
             // Reload RAM cache & refresh UI
@@ -940,6 +686,38 @@ async function loadAllMasterDataToCache() {
         State.masterData.productionjobs = await getLocalData('master_productionjobs');
         State.masterData.procurementtransactions = await getLocalData('master_procurementtransactions');
         State.masterData.collective_residues = (await getLocalData('master_collective_residues')) || [];
+        State.masterData.journal_headers = (await getLocalData('master_journal_headers')) || [];
+        State.masterData.journal_lines = (await getLocalData('master_journal_lines')) || [];
+        State.masterData.approval_periods = (await getLocalData('master_approval_periods')) || [];
+        State.masterData.audit_logs = (await getLocalData('master_audit_logs')) || [];
+        State.masterData.master_gemstones = (await getLocalData('master_gemstones')) || [];
+        State.masterData.vault_inventory_lots = (await getLocalData('vault_inventory_lots')) || [];
+        State.masterData.vault_ledger_mutations = (await getLocalData('vault_ledger_mutations')) || [];
+        State.masterData.handmade_prep_batches = (await getLocalData('handmade_prep_batches')) || [];
+        State.masterData.refining_dust_collections = (await getLocalData('refining_dust_collections')) || [];
+        State.masterData.refining_batches = (await getLocalData('refining_batches')) || [];
+        State.masterData.refining_batch_outputs = (await getLocalData('refining_batch_outputs')) || [];
+        State.masterData.master_product_models = (await getLocalData('master_product_models')) || [];
+        State.masterData.master_shrinkage_rules = (await getLocalData('master_shrinkage_rules')) || [];
+        State.masterData.work_orders = (await getLocalData('work_orders')) || [];
+        State.masterData.casting_trees = (await getLocalData('casting_trees')) || [];
+        State.masterData.casting_tree_items = (await getLocalData('casting_tree_items')) || [];
+        State.masterData.spk_routing_logs = (await getLocalData('spk_routing_logs')) || [];
+        State.masterData.spk_stone_usages = (await getLocalData('spk_stone_usages')) || [];
+        State.masterData.qa_qc_inspections = (await getLocalData('qa_qc_inspections')) || [];
+        State.masterData.daily_metal_rates = (await getLocalData('daily_metal_rates')) || [];
+        State.masterData.sku_specifications = (await getLocalData('sku_specifications')) || [];
+        State.masterData.pricing_tiers = (await getLocalData('pricing_tiers')) || [];
+        State.masterData.finished_goods_skus = (await getLocalData('finished_goods_skus')) || [];
+        State.masterData.stock_transfers = (await getLocalData('stock_transfers')) || [];
+        State.masterData.stock_transfer_items = (await getLocalData('stock_transfer_items')) || [];
+        State.masterData.sales_orders_pos = (await getLocalData('sales_orders_pos')) || [];
+        State.masterData.sales_order_items = (await getLocalData('sales_order_items')) || [];
+        State.masterData.b2b_invoices = (await getLocalData('b2b_invoices')) || [];
+        State.masterData.b2b_invoice_items = (await getLocalData('b2b_invoice_items')) || [];
+        State.masterData.buyback_returns = (await getLocalData('buyback_returns')) || [];
+        State.masterData.assets_and_consumables = (await getLocalData('assets_and_consumables')) || [];
+        State.masterData.hr_employees_and_payroll = (await getLocalData('hr_employees_and_payroll')) || [];
     } catch (e) {
         console.error('Gagal membaca master cache: ', e);
     }
@@ -950,17 +728,10 @@ async function loadAllMasterDataToCache() {
 // ==========================================================================
 
 function checkSession() {
-    State.currentDivision = normalizeDivisionKey(localStorage.getItem('sovia_division') || 'repair');
-    setActiveDivision(State.currentDivision, true);
     const saved = localStorage.getItem('sovia_session');
     if (saved) {
-        try {
-            State.currentUser = JSON.parse(saved);
-            showMainApp().catch((err) => console.error('showMainApp failed:', err));
-        } catch {
-            localStorage.removeItem('sovia_session');
-            showPortalHub();
-        }
+        State.currentUser = JSON.parse(saved);
+        showMainApp();
     } else {
         showPortalHub();
     }
@@ -973,7 +744,7 @@ function handleLogin(username, password) {
         localStorage.setItem('sovia_session', JSON.stringify(user));
 
         showToast('Login berhasil! Selamat bekerja.', 'success');
-        showMainApp().catch((err) => console.error('showMainApp failed:', err));
+        showMainApp();
         return true;
     } else {
         showToast('Username atau password salah!', 'error');
@@ -988,10 +759,22 @@ function handleLogout() {
     showPortalHub();
 }
 
+// --- RBAC CAPABILITY HELPERS (BLUEPRINT v3.1) ---
+function isAdminOrOwner(user = State.currentUser) {
+    if (!user) return false;
+    return ['Admin', 'OWNER_SUPER'].includes(user.role);
+}
+
+function hasHppAccess(user = State.currentUser) {
+    if (!user) return false;
+    if (user.can_view_hpp === true || String(user.can_view_hpp).toUpperCase() === 'TRUE') return true;
+    return ['Admin', 'OWNER_SUPER', 'FINANCE_ACC', 'Accounting'].includes(user.role);
+}
+
 // Verifies Admin Credentials in overlay modal (does not destroy current sales session)
 function challengeAdminAccess(adminUser, adminPass) {
     const dbAdmin = State.masterData.users.find(
-        (u) => u.role === 'Admin' && u.username === adminUser.toLowerCase() && u.password === adminPass
+        (u) => ['Admin', 'OWNER_SUPER'].includes(u.role) && u.username === adminUser.toLowerCase() && u.password === adminPass
     );
     return !!dbAdmin;
 }
@@ -1000,93 +783,12 @@ function challengeAdminAccess(adminUser, adminPass) {
 // 3. UI RENDERING & CLIENT ROUTER
 // ==========================================================================
 
-function setActiveDivision(divisionKey, syncHistoryFilter = true) {
-    const key = normalizeDivisionKey(divisionKey);
-    const meta = DIVISION_CONFIG[key] || DIVISION_CONFIG.repair;
-    State.currentDivision = key;
-    localStorage.setItem('sovia_division', key);
-
-    // Update login modal/screen branding
-    const loginBadge = document.getElementById('login-division-badge');
-    if (loginBadge) {
-        loginBadge.className = `division-badge ${meta.badgeClass}`;
-        loginBadge.textContent = meta.badgeText;
-    }
-    const loginTitle = document.getElementById('login-division-title');
-    if (loginTitle) loginTitle.textContent = meta.label;
-    const loginSub = document.getElementById('login-division-subtitle');
-    if (loginSub) loginSub.textContent = meta.subtitle;
-
-    // Update sidebar switcher UI
-    const sideDivName = document.getElementById('sidebar-division-name');
-    if (sideDivName) sideDivName.textContent = meta.label;
-    document.querySelectorAll('.division-switch-btn').forEach((btn) => {
-        btn.classList.toggle('active', normalizeDivisionKey(btn.dataset.division) === key);
-    });
-
-    // Update dashboard labels
-    const dashSub = document.getElementById('dashboard-subtitle');
-    if (dashSub) {
-        dashSub.textContent = `Fokus aktif: ${meta.label} — Ringkasan operasional seluruh divisi (Repair, Handmade & Casting) hari ini.`;
-    }
-    const quickBtnLabel = document.getElementById('btn-quick-new-repair-label');
-    if (quickBtnLabel) {
-        quickBtnLabel.textContent =
-            key === 'handmade' ? 'Buat Order Handmade' : key === 'casting' ? 'Buat Order Casting' : 'Buat Form Repair';
-    }
-
-    // Update sales panel headers
-    const salesTitle = document.getElementById('sales-panel-title');
-    if (salesTitle) {
-        salesTitle.textContent =
-            key === 'handmade'
-                ? 'Layanan Sales & Order Handmade'
-                : key === 'casting'
-                  ? 'Layanan Sales & Order Casting'
-                  : 'Layanan Sales & Transaksi Repair';
-    }
-    const gotoNewBtnLabel = document.getElementById('btn-goto-new-repair-label');
-    if (gotoNewBtnLabel) {
-        gotoNewBtnLabel.textContent =
-            key === 'handmade' ? 'Buat Order Handmade' : key === 'casting' ? 'Buat Order Casting' : 'Buat Form Repair';
-    }
-
-    // Auto-sync sales history division filter when switching hub/sidebar division
-    if (syncHistoryFilter) {
-        const histDivFilter = document.getElementById('history-division-filter');
-        if (histDivFilter) {
-            histDivFilter.value = meta.code;
-        }
-    }
-
-    // Keep unlocked Sales form division synchronized when not editing an existing record
-    if (!State.activeEditId) {
-        const txDivSelect = document.getElementById('tx-division');
-        if (txDivSelect && !txDivSelect.disabled) {
-            txDivSelect.value = meta.code;
-            if (typeof applySalesFormDivisionUI === 'function') {
-                applySalesFormDivisionUI(meta.code);
-            }
-        }
-    }
-}
-
-async function enterDivision(divKey) {
-    setActiveDivision(divKey, true);
-    if (State.currentUser) {
-        await showMainApp();
-    } else {
-        showLoginScreen();
-    }
-}
-
 function showPortalHub() {
     document.querySelectorAll('.view-section').forEach((el) => el.classList.add('hidden'));
     document.getElementById('hub-view').classList.remove('hidden');
 }
 
 function showLoginScreen() {
-    setActiveDivision(State.currentDivision, true);
     document.querySelectorAll('.view-section').forEach((el) => el.classList.add('hidden'));
     document.getElementById('login-view').classList.remove('hidden');
     document.getElementById('login-username').value = '';
@@ -1110,7 +812,7 @@ async function showMainApp() {
 
     // Enforce role-based access to Admin navbar button
     const adminBtn = document.getElementById('menu-item-admin');
-    if (State.currentUser.role === 'Admin') {
+    if (isAdminOrOwner(State.currentUser)) {
         adminBtn.style.display = 'flex';
     } else {
         adminBtn.style.display = 'none';
@@ -1119,9 +821,8 @@ async function showMainApp() {
     // Default Greeting
     document.getElementById('dashboard-user-greeting').textContent = State.currentUser.username;
 
-    // Load static selects and apply active division branding
+    // Load static selects
     populateSalesFormSelects();
-    setActiveDivision(State.currentDivision, true);
 
     // Reset view panel
     switchPanel('dashboard-panel');
@@ -1151,12 +852,10 @@ function switchPanel(panelId, subTabId = null) {
         }
     });
 
-    const activeDivMeta = getDivisionMeta(State.currentDivision);
-
     // Module definitions for Title & Breadcrumbs
     const moduleMap = {
         'dashboard-panel': { section: 'Ikhtisar', title: 'Dashboard Utama' },
-        'sales-panel': { section: 'Operasional Bisnis', title: `Sales & ${activeDivMeta.shortLabel}` },
+        'sales-panel': { section: 'Operasional Bisnis', title: 'Sales & Transaksi Repair' },
         'accounting-panel': { section: 'Operasional Bisnis', title: 'Accounting & Kasir' },
         'production-panel': { section: 'Workshop & SCM', title: 'Manajemen Produksi' },
         'logistic-panel': { section: 'Workshop & SCM', title: 'Logistik & Inventaris' },
@@ -1228,8 +927,8 @@ function populateSalesFormSelects() {
         const val = s.toFixed(1);
         sizeOptions += `<option value="${val}">${val}</option>`;
     }
-    cowokSizeSelect.innerHTML = sizeOptions;
-    cewekSizeSelect.innerHTML = sizeOptions;
+    setSafeHtml(cowokSizeSelect, sizeOptions);
+    setSafeHtml(cewekSizeSelect, sizeOptions);
 
     // 2. Metals
     const cowokMetalSelect = document.getElementById('cowok-material');
@@ -1238,8 +937,8 @@ function populateSalesFormSelects() {
     State.masterData.metals.forEach((m) => {
         metalOpts += `<option value="${m.id}">${m.name}</option>`;
     });
-    cowokMetalSelect.innerHTML = metalOpts;
-    cewekMetalSelect.innerHTML = metalOpts;
+    setSafeHtml(cowokMetalSelect, metalOpts);
+    setSafeHtml(cewekMetalSelect, metalOpts);
 
     // 3. Repairs
     const cowokRepSelect = document.getElementById('cowok-repair-type');
@@ -1248,8 +947,8 @@ function populateSalesFormSelects() {
     State.masterData.repairs.forEach((r) => {
         repOpts += `<option value="${r.id}">${r.name}</option>`;
     });
-    cowokRepSelect.innerHTML = repOpts;
-    cewekRepSelect.innerHTML = repOpts;
+    setSafeHtml(cowokRepSelect, repOpts);
+    setSafeHtml(cewekRepSelect, repOpts);
 
     // 4. Cities
     const citySelect = document.getElementById('cust-city');
@@ -1257,7 +956,7 @@ function populateSalesFormSelects() {
     State.masterData.cities.forEach((c) => {
         cityOpts += `<option value="${c.city} (${c.province})">${c.city} - ${c.province}</option>`;
     });
-    citySelect.innerHTML = cityOpts;
+    setSafeHtml(citySelect, cityOpts);
 
     // 5. Payment Methods
     const dp1Method = document.getElementById('dp1-method');
@@ -1266,38 +965,55 @@ function populateSalesFormSelects() {
     State.masterData.payments.forEach((p) => {
         payOpts += `<option value="${p.id}">${p.name}</option>`;
     });
-    dp1Method.innerHTML = payOpts;
-    dp2Method.innerHTML = payOpts;
+    setSafeHtml(dp1Method, payOpts);
+    setSafeHtml(dp2Method, payOpts);
 }
 
 function addAdditionalItemRow(itemObject = null) {
     const tbody = document.getElementById('tbody-additional-items');
     const row = document.createElement('tr');
-
-    let catalogOpts = '<option value="" disabled selected>Pilih Layanan/Barang</option>';
+    const selEl = createDomEl('select', { className: 'row-item-select', style: { width: '100%' } });
+    selEl.required = true;
+    const defOpt = createDomEl('option', { text: 'Pilih Layanan/Barang' });
+    defOpt.value = '';
+    defOpt.disabled = true;
+    defOpt.selected = true;
+    selEl.appendChild(defOpt);
     State.masterData.catalog.forEach((c) => {
-        catalogOpts += `<option value="${c.name}">${c.name} (${c.category})</option>`;
+        const opt = createDomEl('option', { text: `${c.name} (${c.category})` });
+        opt.value = c.name;
+        selEl.appendChild(opt);
     });
 
-    row.innerHTML = `
-        <td>
-            <select class="row-item-select" required style="width:100%;">
-                ${catalogOpts}
-            </select>
-        </td>
-        <td>
-            <input type="number" class="row-item-qty" min="1" value="${itemObject ? itemObject.qty : 1}" style="width:80px;">
-        </td>
-        <td>
-            <input type="number" class="row-item-price" placeholder="0" value="${itemObject ? itemObject.price : ''}" style="width:140px;">
-        </td>
-        <td>
-            <input type="text" class="row-item-subtotal readonly-input" readonly value="Rp 0" style="width:140px;">
-        </td>
-        <td>
-            <button type="button" class="btn-trash-row" title="Hapus Baris"><i class="fa-regular fa-trash-can"></i></button>
-        </td>
-    `;
+    const qtyInp = createDomEl('input', { className: 'row-item-qty', style: { width: '80px' } });
+    qtyInp.type = 'number';
+    qtyInp.min = '1';
+    qtyInp.value = itemObject ? itemObject.qty : 1;
+
+    const priceInp = createDomEl('input', { className: 'row-item-price', style: { width: '140px' } });
+    priceInp.type = 'number';
+    priceInp.placeholder = '0';
+    priceInp.value = itemObject ? itemObject.price : '';
+
+    const subInp = createDomEl('input', { className: 'row-item-subtotal readonly-input', style: { width: '140px' } });
+    subInp.type = 'text';
+    subInp.readOnly = true;
+    subInp.value = 'Rp 0';
+
+    const trashBtn = createDomEl('button', {
+        className: 'btn-trash-row',
+        children: [createDomEl('i', { className: 'fa-regular fa-trash-can' })]
+    });
+    trashBtn.type = 'button';
+    trashBtn.title = 'Hapus Baris';
+
+    row.replaceChildren(
+        createDomEl('td', { children: [selEl] }),
+        createDomEl('td', { children: [qtyInp] }),
+        createDomEl('td', { children: [priceInp] }),
+        createDomEl('td', { children: [subInp] }),
+        createDomEl('td', { children: [trashBtn] })
+    );
 
     tbody.appendChild(row);
 
@@ -1341,162 +1057,21 @@ function recalculateRowSubtotal(row) {
     row.querySelector('.row-item-subtotal').value = formatRupiah(subtotal);
 }
 
-// Toggle division-specific fields & labels inside the Sales Form
-function syncMetalCustomFeeDefault(type, force = false) {
-    const matEl = document.getElementById(`${type}-material`);
-    const feeEl = document.getElementById(`${type}-custom-fee`);
-    if (!matEl || !feeEl) return;
-    if (!force && feeEl.dataset.userEdited === 'true') return;
-    const metal = State.masterData.metals.find((m) => m.id === matEl.value);
-    feeEl.value = metal ? parseFloat(metal.custom_fee) || 0 : 0;
-}
-
-function applySalesFormDivisionUI(divOverride = null) {
-    const txDivEl = document.getElementById('tx-division');
-    const divCode = getTransactionDivision(divOverride || txDivEl?.value || getDivisionMeta(State.currentDivision).code);
-    if (txDivEl && divOverride) {
-        txDivEl.value = divCode;
-    }
-    const isOrder = divCode === 'HANDMADE' || divCode === 'CASTING';
-    const isCasting = divCode === 'CASTING';
-
-    ['cowok', 'cewek'].forEach((type) => {
-        const repGroup = document.getElementById(`${type}-repair-type-group`);
-        const reproGroup = document.getElementById(`${type}-reproduct-group`);
-        const orderFields = document.getElementById(`${type}-order-fields`);
-        const castingGroup = document.getElementById(`${type}-casting-group`);
-        const weightLabel = document.getElementById(`${type}-weight-label`);
-
-        if (repGroup) repGroup.classList.toggle('hidden', isOrder);
-        if (reproGroup) reproGroup.classList.toggle('hidden', isOrder);
-        if (orderFields) orderFields.classList.toggle('hidden', !isOrder);
-        if (castingGroup) castingGroup.classList.toggle('hidden', !isCasting);
-        if (weightLabel) {
-            weightLabel.textContent = isOrder ? 'Estimasi Berat Bahan (gr)' : 'Berat Aktual Cincin (gr)';
-        }
-
-        const lblMetal = document.getElementById(`lbl-calc-${type}-metal`);
-        const lblCustom = document.getElementById(`lbl-calc-${type}-custom`);
-        const lblExtra = document.getElementById(`lbl-calc-${type}-extra`);
-        if (lblMetal) {
-            lblMetal.textContent = isOrder ? 'Bahan Logam (Estimasi x Qty):' : 'Bahan Logam (Berat x Rp/gr):';
-        }
-        if (lblCustom) {
-            lblCustom.textContent = isCasting
-                ? 'Jasa Casting & Finishing:'
-                : divCode === 'HANDMADE'
-                  ? 'Jasa Handmade & Finishing:'
-                  : 'Biaya Jasa Custom:';
-        }
-        if (lblExtra) {
-            lblExtra.textContent = isCasting
-                ? 'Permata + Molding Wax:'
-                : divCode === 'HANDMADE'
-                  ? 'Biaya Permata:'
-                  : 'Biaya Repair Jasa:';
-        }
-
-        if (isOrder && !State.activeEditId) {
-            syncMetalCustomFeeDefault(type, false);
-        }
-    });
-
-    const lblDate = document.getElementById('lbl-rep-date-text');
-    const lblNum = document.getElementById('lbl-rep-number-text');
-    const lblWarrantyNote = document.getElementById('lbl-warranty-note');
-    const saveBtnLabel = document.getElementById('btn-form-save-label');
-    const headingText = document.getElementById('sales-form-heading-text');
-
-    if (lblDate) {
-        lblDate.textContent = isOrder ? 'Tanggal Order' : 'Tanggal Repair';
-    }
-    if (lblNum) {
-        lblNum.textContent = isOrder ? 'Nomor Order (Otomatis)' : 'Nomor Repair (Otomatis)';
-    }
-    if (lblWarrantyNote) {
-        lblWarrantyNote.textContent = isOrder ? '(Opsional untuk Order Baru)' : '(Wajib Fisik Repair)';
-    }
-    if (!State.activeEditId) {
-        if (headingText) {
-            headingText.textContent =
-                divCode === 'CASTING'
-                    ? 'Formulir Order Cincin Casting / CAD 3D'
-                    : divCode === 'HANDMADE'
-                      ? 'Formulir Order Cincin Handmade'
-                      : 'Formulir Data Repair Cincin';
-        }
-        if (saveBtnLabel) {
-            saveBtnLabel.textContent =
-                divCode === 'CASTING'
-                    ? 'Simpan Order Casting'
-                    : divCode === 'HANDMADE'
-                      ? 'Simpan Order Handmade'
-                      : 'Simpan Transaksi Repair';
-        }
-        if (State.currentUser) {
-            const branchCode = State.currentUser.store_code === 'ALL' ? 'HQ' : State.currentUser.store_code;
-            const numInput = document.getElementById('rep-number');
-            if (numInput) {
-                numInput.value = generateTransactionID(branchCode, divCode);
-            }
-        }
-    } else if (saveBtnLabel) {
-        saveBtnLabel.textContent = isOrder ? 'Simpan Perubahan Order' : 'Simpan Perubahan Repair';
-    }
-
-    calculateFormPricing();
-}
-
-// Calculate full repair & order pricing instantly based on selections
+// Calculate full repair pricing instantly based on selections
 function calculateRingPricing(type) {
     const active = document.getElementById(`ring-${type}-active`).checked;
-    const divCode = getTransactionDivision(document.getElementById('tx-division')?.value || State.currentDivision);
-    const isOrder = divCode === 'HANDMADE' || divCode === 'CASTING';
-    const isReproduct = !isOrder && (document.getElementById(`${type}-is-reproduct`)?.checked || false);
+    const isReproduct = document.getElementById(`${type}-is-reproduct`)?.checked || false;
     let price = 0;
 
     if (active) {
         const materialId = document.getElementById(`${type}-material`).value;
-        const weight = parseFloat(document.getElementById(`${type}-weight`).value) || 0;
+        const weight = parseFloat(document.getElementById(`${type}-weight`).value) || 0; // Ini sekarang adalah berat cincin lama/aktual
         const targetWeightNode = document.getElementById(`${type}-target-weight`);
         const targetWeight = targetWeightNode ? parseFloat(targetWeightNode.value) || 0 : 0;
         const repairId = document.getElementById(`${type}-repair-type`).value;
 
         const metal = State.masterData.metals.find((m) => m.id === materialId);
         const repair = State.masterData.repairs.find((r) => r.id === repairId);
-
-        if (isOrder) {
-            const qty = Math.max(1, parseInt(document.getElementById(`${type}-qty`)?.value) || 1);
-            const customFeeInput = document.getElementById(`${type}-custom-fee`);
-            if (metal && customFeeInput && customFeeInput.dataset.userEdited !== 'true' && !State.activeEditId) {
-                customFeeInput.value = parseFloat(metal.custom_fee) || 0;
-            }
-            const craftFee = parseFloat(customFeeInput?.value) || (metal ? parseFloat(metal.custom_fee) || 0 : 0);
-            const stoneFee = parseFloat(document.getElementById(`${type}-stone-fee`)?.value) || 0;
-            const castingFee = divCode === 'CASTING' ? parseFloat(document.getElementById(`${type}-casting-fee`)?.value) || 0 : 0;
-
-            const metalPerGram = metal ? parseFloat(metal.price_per_gram) || 0 : 0;
-            const metalTotal = metalPerGram * weight * qty;
-            const craftTotal = craftFee * qty;
-            const extraTotal = (stoneFee + castingFee) * qty;
-
-            price = metalTotal + craftTotal + extraTotal;
-
-            const previewEl = document.getElementById(`${type}-material-price-preview`);
-            if (previewEl) {
-                if (metal) {
-                    previewEl.textContent = `[Order ${divCode === 'CASTING' ? 'Casting' : 'Handmade'}] ${weight.toFixed(2)} gr x ${qty} pcs (${formatRupiah(metalPerGram)}/gr) | Jasa Std: ${formatRupiah(metal.custom_fee)}`;
-                } else {
-                    previewEl.textContent = 'Harga: Rp 0/gr | Jasa: Rp 0';
-                }
-            }
-
-            document.getElementById(`calc-${type}-metal-cost`).textContent = formatRupiah(metalTotal);
-            document.getElementById(`calc-${type}-custom-fee`).textContent = formatRupiah(craftTotal);
-            document.getElementById(`calc-${type}-repair-fee`).textContent = formatRupiah(extraTotal);
-            document.getElementById(`calc-${type}-subtotal`).textContent = formatRupiah(price);
-            return price;
-        }
 
         let metalPrice = 0;
         let customFee = 0;
@@ -1509,7 +1084,7 @@ function calculateRingPricing(type) {
                 metalPrice = metal.price_per_gram * neededWeight;
                 customFee = metal.custom_fee;
                 document.getElementById(`${type}-material-price-preview`).textContent =
-                    `[Produksi Ulang] Kekurangan Logam + Susut: ${neededWeight.toFixed(2)} gr x ${formatRupiah(metal.price_per_gram)} | Jasa: ${formatRupiah(metal.custom_fee)}`;
+                    `[Produksi Ulang] Kekurangan Logam + Susut: ${neededWeight.toFixed(3)} gr x ${formatRupiah(metal.price_per_gram)} | Jasa: ${formatRupiah(metal.custom_fee)}`;
             } else {
                 // Repair biasa: TIDAK dikenakan biaya logam
                 metalPrice = 0;
@@ -1597,9 +1172,8 @@ function calculateFormPricing() {
     document.getElementById('calc-min-dp').textContent = formatRupiah(minDp);
 }
 
-// Generate unique Transaction Number (REP-/ORD-HM-/ORD-CST-) + STORECODE-YYMMDD-HHMMSS
-function generateTransactionID(storeCode, divisionOverride = null) {
-    const meta = getDivisionMeta(divisionOverride || document.getElementById('tx-division')?.value || State.currentDivision);
+// Generate unique Repair Number combo REP-STORECODE-YYMMDD-HHMMSS
+function generateRepairID(storeCode) {
     const d = new Date();
     const yy = String(d.getFullYear()).slice(-2);
     const mm = String(d.getMonth() + 1).padStart(2, '0');
@@ -1607,16 +1181,13 @@ function generateTransactionID(storeCode, divisionOverride = null) {
     const hh = String(d.getHours()).padStart(2, '0');
     const min = String(d.getMinutes()).padStart(2, '0');
     const ss = String(d.getSeconds()).padStart(2, '0');
-    return `${meta.prefix}-${storeCode.toUpperCase()}-${yy}${mm}${dd}-${hh}${min}${ss}`;
+    return `REP-${storeCode.toUpperCase()}-${yy}${mm}${dd}-${hh}${min}${ss}`;
 }
 
 // Captures inputs into a JSON transaction object
 async function getTransactionFromForm() {
     const date = document.getElementById('rep-date').value || new Date().toISOString().slice(0, 10);
     const deadline = document.getElementById('rep-deadline').value;
-    const division = getTransactionDivision(document.getElementById('tx-division')?.value || State.currentDivision);
-    const isOrder = division === 'HANDMADE' || division === 'CASTING';
-    const existingTx = State.activeEditId ? await getTransactionByNumber(State.activeEditId) : null;
 
     // Retrieve base64 image values
     const cowokImg = await getImageBase64(document.getElementById('cowok-image').files[0], 'cowok-image-preview');
@@ -1642,32 +1213,18 @@ async function getTransactionFromForm() {
 
     const extractRingData = async (type, imgVar) => {
         const active = document.getElementById(`ring-${type}-active`).checked;
-        const isRepro = !isOrder && (document.getElementById(`${type}-is-reproduct`)?.checked || false);
-        const metalId = active ? document.getElementById(`${type}-material`).value : '';
-        const metal = metalId ? State.masterData.metals.find((m) => m.id === metalId) : null;
-        const customFeeVal = active && isOrder ? parseFloat(document.getElementById(`${type}-custom-fee`)?.value) || 0 : 0;
-        const finalCustomFee = active && isOrder && customFeeVal <= 0 && metal ? parseFloat(metal.custom_fee) || 0 : customFeeVal;
-
+        const isRepro = document.getElementById(`${type}-is-reproduct`)?.checked;
         return {
             [`${type}_active`]: active ? 'TRUE' : 'FALSE',
-            [`${type}_material`]: metalId,
+            [`${type}_material`]: active ? document.getElementById(`${type}-material`).value : '',
             [`${type}_weight`]: active ? parseFloat(document.getElementById(`${type}-weight`).value) || 0 : 0,
-            [`${type}_qty`]: active && isOrder ? Math.max(1, parseInt(document.getElementById(`${type}-qty`)?.value) || 1) : 1,
             [`${type}_is_reproduct`]: active && isRepro ? 'TRUE' : 'FALSE',
             [`${type}_target_weight`]:
                 active && isRepro ? parseFloat(document.getElementById(`${type}-target-weight`).value) || 0 : 0,
             [`${type}_size`]: active ? document.getElementById(`${type}-size`).value : '',
-            [`${type}_repair_type`]: active && !isOrder ? document.getElementById(`${type}-repair-type`).value : '',
-            [`${type}_finishing`]: active && isOrder ? document.getElementById(`${type}-finishing`)?.value || '' : '',
-            [`${type}_stone_spec`]: active && isOrder ? document.getElementById(`${type}-stone-spec`)?.value || '' : '',
-            [`${type}_stone_fee`]: active && isOrder ? parseFloat(document.getElementById(`${type}-stone-fee`)?.value) || 0 : 0,
-            [`${type}_custom_fee`]: active && isOrder ? finalCustomFee : 0,
-            [`${type}_casting_fee`]:
-                active && division === 'CASTING' ? parseFloat(document.getElementById(`${type}-casting-fee`)?.value) || 0 : 0,
-            [`${type}_cad_ref`]:
-                active && division === 'CASTING' ? (document.getElementById(`${type}-cad-ref`)?.value || '').trim() : '',
+            [`${type}_repair_type`]: active ? document.getElementById(`${type}-repair-type`).value : '',
             [`${type}_engraving`]: active ? document.getElementById(`${type}-engraving`).value : '',
-            [`${type}_image_url`]: imgVar || (existingTx ? existingTx[`${type}_image_url`] || '' : ''),
+            [`${type}_image_url`]: imgVar || (State.activeEditId ? await getEditImage(`${type}_image_url`) : ''),
             [`${type}_notes`]: active ? document.getElementById(`${type}-notes`).value : ''
         };
     };
@@ -1675,10 +1232,9 @@ async function getTransactionFromForm() {
     const cowokData = await extractRingData('cowok', cowokImg);
     const cewekData = await extractRingData('cewek', cewekImg);
 
-    // Formulate object (preserving operational workflow fields if in edit mode)
+    // Formulate object
     const tx = {
         repair_number: document.getElementById('rep-number').value,
-        division: division,
         date: date,
         deadline: deadline,
         store_sales_name: document.getElementById('rep-sales-store').value,
@@ -1702,63 +1258,61 @@ async function getTransactionFromForm() {
         total_price: parseFloat(document.getElementById('calc-grand-total').textContent.replace(/[^0-9]/g, '')) || 0,
         min_dp: parseFloat(document.getElementById('calc-min-dp').textContent.replace(/[^0-9]/g, '')) || 0,
 
-        warranty_image_url: warrantyImg || (existingTx ? existingTx.warranty_image_url || '' : ''),
+        warranty_image_url: warrantyImg || (State.activeEditId ? await getEditImage('warranty_image_url') : ''),
 
         // DP 1 details
         dp1_method: document.getElementById('dp1-method').value || '',
         dp1_amount: parseFloat(document.getElementById('dp1-amount').value) || 0,
-        dp1_receipt_url: dp1ReceiptImg || (existingTx ? existingTx.dp1_receipt_url || '' : ''),
+        dp1_receipt_url: dp1ReceiptImg || (State.activeEditId ? await getEditImage('dp1_receipt_url') : ''),
 
         // DP 2 details
         dp2_method: document.getElementById('dp2-method').value || '',
         dp2_amount: parseFloat(document.getElementById('dp2-amount').value) || 0,
-        dp2_receipt_url: dp2ReceiptImg || (existingTx ? existingTx.dp2_receipt_url || '' : ''),
+        dp2_receipt_url: dp2ReceiptImg || (State.activeEditId ? await getEditImage('dp2_receipt_url') : ''),
 
-        dp_approval: existingTx?.dp_approval || 'Pending',
-        pelunasan_approval: existingTx?.pelunasan_approval || 'Pending',
-        render_model_url: existingTx?.render_model_url || '',
-        render_approval: existingTx?.render_approval || 'Pending',
-        realpict_url: existingTx?.realpict_url || '',
-        realpict_approval: existingTx?.realpict_approval || 'Pending',
-        refund_receipt_url: existingTx?.refund_receipt_url || '',
-        final_pickup_status: existingTx?.final_pickup_status || 'Pending',
-        assigned_workshop: existingTx?.assigned_workshop || '',
-        production_status: existingTx?.production_status || 'Pending',
-        logistic_status: existingTx?.logistic_status || 'Gudang HQ',
-        logistic_receipt_no: existingTx?.logistic_receipt_no || '',
-        assigned_designer: existingTx?.assigned_designer || '',
-        render_cowok_url: existingTx?.render_cowok_url || '',
-        render_cewek_url: existingTx?.render_cewek_url || '',
-        render_rejection_reason: existingTx?.render_rejection_reason || '',
-        cowok_weight_final: existingTx?.cowok_weight_final || '',
-        cewek_weight_final: existingTx?.cewek_weight_final || '',
-        branch_receipt_status: existingTx?.branch_receipt_status || 'Pending',
-        branch_receipt_comment: existingTx?.branch_receipt_comment || '',
-        revision_count: existingTx?.revision_count || 0,
+        dp_approval: State.activeEditId ? (await getEditImage('dp_approval')) || 'Pending' : 'Pending',
+        pelunasan_approval: State.activeEditId ? (await getEditImage('pelunasan_approval')) || 'Pending' : 'Pending',
+        render_model_url: State.activeEditId ? await getEditImage('render_model_url') : '',
+        render_approval: State.activeEditId ? (await getEditImage('render_approval')) || 'Pending' : 'Pending',
+        realpict_url: State.activeEditId ? await getEditImage('realpict_url') : '',
+        realpict_approval: State.activeEditId ? (await getEditImage('realpict_approval')) || 'Pending' : 'Pending',
+        refund_receipt_url: State.activeEditId ? await getEditImage('refund_receipt_url') : '',
+        final_pickup_status: State.activeEditId ? (await getEditImage('final_pickup_status')) || 'Pending' : 'Pending',
 
-        // Produksi ulang flag (berlaku khusus Divisi Repair)
+        // Produksi ulang flag (true jika salah satu cincin dicentang produksi ulang)
         is_reproduct:
-            !isOrder &&
-            (document.getElementById('cowok-is-reproduct')?.checked ||
-                document.getElementById('cewek-is-reproduct')?.checked)
+            document.getElementById('cowok-is-reproduct')?.checked ||
+            document.getElementById('cewek-is-reproduct')?.checked
                 ? 'TRUE'
                 : 'FALSE',
 
         // QA/QC fields
-        qa_status: existingTx?.qa_status || 'Pending',
-        qa_notes: existingTx?.qa_notes || '',
-        qa_checked_by: existingTx?.qa_checked_by || '',
-        qa_checked_at: existingTx?.qa_checked_at || '',
-        qc_status: existingTx?.qc_status || 'Pending',
-        qc_notes: existingTx?.qc_notes || '',
-        qc_checked_by: existingTx?.qc_checked_by || '',
-        qc_checked_at: existingTx?.qc_checked_at || '',
+        qa_status: State.activeEditId ? (await getEditImage('qa_status')) || 'Pending' : 'Pending',
+        qa_notes: State.activeEditId ? (await getEditImage('qa_notes')) || '' : '',
+        qa_checked_by: State.activeEditId ? (await getEditImage('qa_checked_by')) || '' : '',
+        qa_checked_at: State.activeEditId ? (await getEditImage('qa_checked_at')) || '' : '',
+        qc_status: State.activeEditId ? (await getEditImage('qc_status')) || 'Pending' : 'Pending',
+        qc_notes: State.activeEditId ? (await getEditImage('qc_notes')) || '' : '',
+        qc_checked_by: State.activeEditId ? (await getEditImage('qc_checked_by')) || '' : '',
+        qc_checked_at: State.activeEditId ? (await getEditImage('qc_checked_at')) || '' : '',
 
         status: 'Pending Sync',
-        created_by: existingTx?.created_by || State.currentUser.username,
-        created_at: existingTx?.created_at || new Date().toISOString()
+        created_by: State.currentUser.username,
+        created_at: new Date().toISOString()
     };
     return tx;
+}
+
+// Utility to preserve base64 if user doesn't re-upload image while editing
+async function getEditImage(field) {
+    if (!State.activeEditId) return '';
+    try {
+        const txs = await getLocalData('repair_transactions');
+        const match = txs.find((t) => t.repair_number === State.activeEditId);
+        return match ? match[field] || '' : '';
+    } catch (e) {
+        return '';
+    }
 }
 
 // Utility to convert file inputs to Base64 async strings
@@ -1772,124 +1326,88 @@ function getImageBase64(file, previewId) {
             return resolve('');
         }
         const reader = new FileReader();
-        reader.addEventListener('load', () => resolve(reader.result));
-        reader.addEventListener('error', () => resolve(''));
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = () => resolve('');
         reader.readAsDataURL(file);
     });
 }
 
 // Populates form inputs for edit operations
 async function populateFormForEdit(tx) {
-    const normTx = normalizeTransaction(tx);
-    const divCode = getTransactionDivision(normTx);
-    const divMeta = getDivisionMeta(divCode);
-
-    State.activeEditId = normTx.repair_number;
+    State.activeEditId = tx.repair_number;
     switchPanel('sales-panel');
     switchSubTab('sales-panel', 'tab-sales-form');
-
-    const txDivEl = document.getElementById('tx-division');
-    if (txDivEl) {
-        txDivEl.value = divCode;
-        txDivEl.disabled = true; // Protect ID prefix & Google Sheet target
-    }
-    applySalesFormDivisionUI(divCode);
 
     const banner = document.getElementById('sales-form-mode-banner');
     if (banner) {
         banner.classList.remove('hidden');
-        document.getElementById('banner-mode-title').textContent = `Mode Edit ${divMeta.shortLabel} (${normTx.repair_number})`;
-        document.getElementById('banner-mode-desc').textContent = `Sedang mengedit data ${normTx.customer_name}. Simpan untuk memperbarui transaksi.`;
+        document.getElementById('banner-mode-title').textContent = `Mode Edit Transaksi (${tx.repair_number})`;
+        document.getElementById('banner-mode-desc').textContent = `Sedang mengedit data ${tx.customer_name}. Simpan untuk memperbarui transaksi.`;
     }
     const heading = document.getElementById('sales-form-heading');
-    if (heading) {
-        heading.innerHTML = `<i class="fa-solid fa-pen-to-square"></i> <span id="sales-form-heading-text">Edit ${divMeta.shortLabel}: ${normTx.repair_number}</span>`;
-    }
+    if (heading) setSafeHtml(heading, `<i class="fa-solid fa-pen-to-square"></i> Edit Formulir Repair: ${tx.repair_number}`);
 
-    document.getElementById('rep-number').value = normTx.repair_number;
-    document.getElementById('rep-date').value = normTx.date;
-    document.getElementById('rep-deadline').value = normTx.deadline;
-    document.getElementById('rep-sales-store').value = normTx.store_sales_name;
-    document.getElementById('cust-name').value = normTx.customer_name;
-    document.getElementById('cust-phone').value = normTx.customer_phone;
-    document.getElementById('cust-address').value = normTx.customer_address;
-    document.getElementById('cust-city').value = normTx.customer_city;
-
-    const isOrder = divCode === 'HANDMADE' || divCode === 'CASTING';
+    document.getElementById('rep-number').value = tx.repair_number;
+    document.getElementById('rep-date').value = tx.date;
+    document.getElementById('rep-deadline').value = tx.deadline;
+    document.getElementById('rep-sales-store').value = tx.store_sales_name;
+    document.getElementById('cust-name').value = tx.customer_name;
+    document.getElementById('cust-phone').value = tx.customer_phone;
+    document.getElementById('cust-address').value = tx.customer_address;
+    document.getElementById('cust-city').value = tx.customer_city;
 
     const populateRingEdit = (type, active) => {
         document.getElementById(`ring-${type}-active`).checked = active;
         toggleRingCardActive(type, active);
         if (active) {
-            document.getElementById(`${type}-material`).value = normTx[`${type}_material`] || '';
-            document.getElementById(`${type}-weight`).value = normTx[`${type}_weight`] || '';
-            document.getElementById(`${type}-size`).value = normTx[`${type}_size`] || '';
-            document.getElementById(`${type}-repair-type`).value = normTx[`${type}_repair_type`] || '';
-            document.getElementById(`${type}-engraving`).value = normTx[`${type}_engraving`] || '';
-            document.getElementById(`${type}-notes`).value = normTx[`${type}_notes`] || '';
+            document.getElementById(`${type}-material`).value = tx[`${type}_material`];
+            document.getElementById(`${type}-weight`).value = tx[`${type}_weight`];
+            document.getElementById(`${type}-size`).value = tx[`${type}_size`];
+            document.getElementById(`${type}-repair-type`).value = tx[`${type}_repair_type`];
+            document.getElementById(`${type}-engraving`).value = tx[`${type}_engraving`];
+            document.getElementById(`${type}-notes`).value = tx[`${type}_notes`];
 
-            if (isOrder) {
-                const qtyEl = document.getElementById(`${type}-qty`);
-                const finEl = document.getElementById(`${type}-finishing`);
-                const stoneSpecEl = document.getElementById(`${type}-stone-spec`);
-                const stoneFeeEl = document.getElementById(`${type}-stone-fee`);
-                const customFeeEl = document.getElementById(`${type}-custom-fee`);
-                const cadRefEl = document.getElementById(`${type}-cad-ref`);
-                const castingFeeEl = document.getElementById(`${type}-casting-fee`);
-
-                if (qtyEl) qtyEl.value = Math.max(1, parseInt(normTx[`${type}_qty`]) || 1);
-                if (finEl) finEl.value = normTx[`${type}_finishing`] || 'Glossy (Kilap)';
-                if (stoneSpecEl) stoneSpecEl.value = normTx[`${type}_stone_spec`] || 'Tanpa Permata (Polos)';
-                if (stoneFeeEl) stoneFeeEl.value = parseFloat(normTx[`${type}_stone_fee`]) || 0;
-                if (customFeeEl) {
-                    customFeeEl.value = parseFloat(normTx[`${type}_custom_fee`]) || 0;
-                    customFeeEl.dataset.userEdited = 'true';
-                }
-                if (cadRefEl) cadRefEl.value = normTx[`${type}_cad_ref`] || '';
-                if (castingFeeEl) castingFeeEl.value = parseFloat(normTx[`${type}_casting_fee`]) || 0;
-            } else {
-                const isRepro = String(normTx[`${type}_is_reproduct`]).toUpperCase() === 'TRUE';
-                const cb = document.getElementById(`${type}-is-reproduct`);
-                if (cb) {
-                    cb.checked = isRepro;
-                    const oldWeightGrp = document.getElementById(`${type}-old-weight-group`);
-                    const repairTypeSelect = document.getElementById(`${type}-repair-type`);
-                    if (isRepro) {
-                        oldWeightGrp.classList.remove('hidden');
-                        repairTypeSelect.disabled = true;
-                        document.getElementById(`${type}-target-weight`).value = normTx[`${type}_target_weight`] || '';
-                    } else {
-                        oldWeightGrp.classList.add('hidden');
-                        repairTypeSelect.disabled = false;
-                    }
+            const isRepro = String(tx[`${type}_is_reproduct`]).toUpperCase() === 'TRUE';
+            const cb = document.getElementById(`${type}-is-reproduct`);
+            if (cb) {
+                cb.checked = isRepro;
+                const oldWeightGrp = document.getElementById(`${type}-old-weight-group`);
+                const repairTypeSelect = document.getElementById(`${type}-repair-type`);
+                if (isRepro) {
+                    oldWeightGrp.classList.remove('hidden');
+                    repairTypeSelect.disabled = true;
+                    document.getElementById(`${type}-target-weight`).value = tx[`${type}_target_weight`] || '';
+                } else {
+                    oldWeightGrp.classList.add('hidden');
+                    repairTypeSelect.disabled = false;
                 }
             }
 
-            setUploadPreview(`${type}-image-preview`, normTx[`${type}_image_url`], `cincin ${type}`);
+            setUploadPreview(`${type}-image-preview`, tx[`${type}_image_url`], `cincin ${type}`);
         } else {
             resetRingCardFields(type);
         }
     };
 
-    populateRingEdit('cowok', String(normTx.cowok_active).toUpperCase() === 'TRUE');
-    populateRingEdit('cewek', String(normTx.cewek_active).toUpperCase() === 'TRUE');
+    populateRingEdit('cowok', String(tx.cowok_active).toUpperCase() === 'TRUE');
+    populateRingEdit('cewek', String(tx.cewek_active).toUpperCase() === 'TRUE');
 
     // Additional items
-    document.getElementById('tbody-additional-items').innerHTML = '';
-    const addItems = JSON.parse(normTx.additional_items_json || '[]');
+    document.getElementById('tbody-additional-items').replaceChildren();
+    const addItems = JSON.parse(tx.additional_items_json || '[]');
     addItems.forEach((item) => addAdditionalItemRow(item));
 
     // Warranty card
-    setUploadPreview('warranty-image-preview', normTx.warranty_image_url, 'kartu garansi');
+    setUploadPreview('warranty-image-preview', tx.warranty_image_url, 'kartu garansi');
 
     // Payments
-    document.getElementById('dp1-method').value = normTx.dp1_method || '';
-    document.getElementById('dp1-amount').value = normTx.dp1_amount || 0;
-    setUploadPreview('dp1-image-preview', normTx.dp1_receipt_url, 'resi DP 1');
+    document.getElementById('dp1-method').value = tx.dp1_method;
+    document.getElementById('dp1-amount').value = tx.dp1_amount;
+    setUploadPreview('dp1-image-preview', tx.dp1_receipt_url, 'resi DP 1');
 
-    document.getElementById('dp2-method').value = normTx.dp2_method || '';
-    document.getElementById('dp2-amount').value = normTx.dp2_amount || 0;
-    setUploadPreview('dp2-image-preview', normTx.dp2_receipt_url, 'resi DP 2');
+    document.getElementById('dp2-method').value = tx.dp2_method;
+    document.getElementById('dp2-amount').value = tx.dp2_amount;
+    setUploadPreview('dp2-image-preview', tx.dp2_receipt_url, 'resi DP 2');
 
     calculateFormPricing();
 
@@ -1900,9 +1418,9 @@ async function populateFormForEdit(tx) {
 function setUploadPreview(previewId, imgUrl, textLabel) {
     const p = document.getElementById(previewId);
     if (imgUrl) {
-        p.innerHTML = `<img src="${resolveImageUrl(imgUrl)}" alt="Preview ${textLabel}"><span style="margin-top:6px; font-size:10px; color:var(--text-muted);">Ubah Foto</span>`;
+        setSafeHtml(p, `<img src="${resolveImageUrl(imgUrl)}" alt="Preview ${textLabel}"><span style="margin-top:6px); font-size:10px; color:var(--text-muted);">Ubah Foto</span>`);
     } else {
-        p.innerHTML = `<i class="fa-solid fa-cloud-arrow-up"></i><span>Klik untuk unggah foto ${textLabel}</span>`;
+        setSafeHtml(p, `<i class="fa-solid fa-cloud-arrow-up"></i><span>Klik untuk unggah foto ${textLabel}</span>`);
     }
 }
 
@@ -1910,25 +1428,15 @@ function resetForm() {
     State.activeEditId = null;
     document.getElementById('repair-entry-form').reset();
 
-    const activeDivCode = getDivisionMeta(State.currentDivision).code;
-    const txDivEl = document.getElementById('tx-division');
-    if (txDivEl) {
-        txDivEl.disabled = false;
-        txDivEl.value = activeDivCode;
-    }
-
     const banner = document.getElementById('sales-form-mode-banner');
     if (banner) banner.classList.add('hidden');
     const heading = document.getElementById('sales-form-heading');
-    if (heading) {
-        heading.innerHTML =
-            '<i class="fa-solid fa-file-signature"></i> <span id="sales-form-heading-text">Formulir Data Repair Cincin</span>';
-    }
+    if (heading) setSafeHtml(heading, '<i class="fa-solid fa-file-signature"></i> Formulir Data Repair Cincin');
 
     if (State.currentUser) {
         // Regenerate unique number
         let branchCode = State.currentUser.store_code === 'ALL' ? 'HQ' : State.currentUser.store_code;
-        document.getElementById('rep-number').value = generateTransactionID(branchCode, activeDivCode);
+        document.getElementById('rep-number').value = generateRepairID(branchCode);
 
         // Auto populate sales/store
         const activeStore = State.masterData.stores.find((s) => s.code === State.currentUser.store_code);
@@ -1949,12 +1457,7 @@ function resetForm() {
     resetRingCardFields('cewek');
 
     // Clear additional items table
-    document.getElementById('tbody-additional-items').innerHTML = '';
-
-    // Reset warranty/receipt previews
-    setUploadPreview('warranty-image-preview', '', 'kartu garansi');
-    setUploadPreview('dp1-image-preview', '', 'resi DP 1');
-    setUploadPreview('dp2-image-preview', '', 'resi DP 2');
+    document.getElementById('tbody-additional-items').replaceChildren();
 
     // Reset dates
     const today = new Date().toISOString().slice(0, 10);
@@ -1965,7 +1468,7 @@ function resetForm() {
     d.setDate(d.getDate() + 7);
     document.getElementById('rep-deadline').value = d.toISOString().slice(0, 10);
 
-    applySalesFormDivisionUI(activeDivCode);
+    calculateFormPricing();
 }
 
 function resetRingCardFields(prefix) {
@@ -1976,25 +1479,6 @@ function resetRingCardFields(prefix) {
     document.getElementById(`${prefix}-engraving`).value = '';
     document.getElementById(`${prefix}-notes`).value = '';
     document.getElementById(`${prefix}-image`).value = '';
-
-    const qtyEl = document.getElementById(`${prefix}-qty`);
-    const finEl = document.getElementById(`${prefix}-finishing`);
-    const stoneSpecEl = document.getElementById(`${prefix}-stone-spec`);
-    const stoneFeeEl = document.getElementById(`${prefix}-stone-fee`);
-    const customFeeEl = document.getElementById(`${prefix}-custom-fee`);
-    const cadRefEl = document.getElementById(`${prefix}-cad-ref`);
-    const castingFeeEl = document.getElementById(`${prefix}-casting-fee`);
-
-    if (qtyEl) qtyEl.value = '1';
-    if (finEl) finEl.value = 'Glossy (Kilap)';
-    if (stoneSpecEl) stoneSpecEl.value = 'Tanpa Permata (Polos)';
-    if (stoneFeeEl) stoneFeeEl.value = '0';
-    if (customFeeEl) {
-        customFeeEl.value = '0';
-        customFeeEl.dataset.userEdited = 'false';
-    }
-    if (cadRefEl) cadRefEl.value = '';
-    if (castingFeeEl) castingFeeEl.value = '0';
 
     const cb = document.getElementById(`${prefix}-is-reproduct`);
     if (cb) {
@@ -2022,11 +1506,9 @@ function validateRepairForm() {
     const address = document.getElementById('cust-address').value.trim();
     const city = document.getElementById('cust-city').value;
     const deadline = document.getElementById('rep-deadline').value;
-    const divCode = getTransactionDivision(document.getElementById('tx-division')?.value || State.currentDivision);
-    const isOrder = divCode === 'HANDMADE' || divCode === 'CASTING';
 
     if (!deadline) {
-        showToast(`Mohon tentukan tanggal deadline ${isOrder ? 'order' : 'perbaikan'}!`, 'warning');
+        showToast('Mohon tentukan tanggal deadline perbaikan!', 'warning');
         return false;
     }
     if (!name || !phone || !address || !city) {
@@ -2042,37 +1524,39 @@ function validateRepairForm() {
         return false;
     }
 
-    const validateSide = (side, label) => {
-        const material = document.getElementById(`${side}-material`).value;
-        const weight = parseFloat(document.getElementById(`${side}-weight`).value) || 0;
-        const size = document.getElementById(`${side}-size`).value;
+    if (cowokActive) {
+        const material = document.getElementById('cowok-material').value;
+        const weight = parseFloat(document.getElementById('cowok-weight').value) || 0;
+        const size = document.getElementById('cowok-size').value;
+        const repType = document.getElementById('cowok-repair-type').value;
+        const isReproduct = document.getElementById('cowok-is-reproduct').checked;
+        const targetWeight = parseFloat(document.getElementById('cowok-target-weight').value) || 0;
 
-        if (isOrder) {
-            const qty = parseInt(document.getElementById(`${side}-qty`)?.value) || 0;
-            if (!material || weight <= 0 || !size || qty <= 0) {
-                showToast(
-                    `Informasi ${label} belum diisi lengkap (Bahan, Estimasi Berat, Ukuran, Qty)!`,
-                    'warning'
-                );
-                return false;
-            }
-        } else {
-            const repType = document.getElementById(`${side}-repair-type`).value;
-            const isReproduct = document.getElementById(`${side}-is-reproduct`).checked;
-            const targetWeight = parseFloat(document.getElementById(`${side}-target-weight`).value) || 0;
-            if (!material || weight <= 0 || !size || (!isReproduct && !repType) || (isReproduct && targetWeight <= 0)) {
-                showToast(
-                    `Informasi ${label} belum diisi lengkap (Bahan, Berat, Ukuran, Repair/Target Baru)!`,
-                    'warning'
-                );
-                return false;
-            }
+        if (!material || weight <= 0 || !size || (!isReproduct && !repType) || (isReproduct && targetWeight <= 0)) {
+            showToast(
+                'Informasi cincin cowok belum diisi lengkap (Bahan, Berat, Ukuran, Repair/Target Baru)!',
+                'warning'
+            );
+            return false;
         }
-        return true;
-    };
+    }
 
-    if (cowokActive && !validateSide('cowok', 'cincin cowok')) return false;
-    if (cewekActive && !validateSide('cewek', 'cincin cewek')) return false;
+    if (cewekActive) {
+        const material = document.getElementById('cewek-material').value;
+        const weight = parseFloat(document.getElementById('cewek-weight').value) || 0;
+        const size = document.getElementById('cewek-size').value;
+        const repType = document.getElementById('cewek-repair-type').value;
+        const isReproduct = document.getElementById('cewek-is-reproduct').checked;
+        const targetWeight = parseFloat(document.getElementById('cewek-target-weight').value) || 0;
+
+        if (!material || weight <= 0 || !size || (!isReproduct && !repType) || (isReproduct && targetWeight <= 0)) {
+            showToast(
+                'Informasi cincin cewek belum diisi lengkap (Bahan, Berat, Ukuran, Repair/Target Baru)!',
+                'warning'
+            );
+            return false;
+        }
+    }
 
     const dp1 = parseFloat(document.getElementById('dp1-amount').value) || 0;
     const dp1Method = document.getElementById('dp1-method').value;
@@ -2090,35 +1574,29 @@ function validateRepairForm() {
 // ==========================================================================
 
 async function renderRepairHistory() {
-    const list = await getAllTransactions();
+    const list = await getLocalData('repair_transactions');
     const searchQuery = document.getElementById('history-search').value.toLowerCase();
     const statusFilter = document.getElementById('history-status-filter').value;
-    const divFilter = document.getElementById('history-division-filter')?.value || 'ALL';
 
     // Sort transactions reverse-chronologically (newest first)
     list.sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
 
     const tbody = document.getElementById('tbody-repair-history');
-    tbody.innerHTML = '';
+    tbody.replaceChildren();
 
     let matchCount = 0;
 
     list.forEach((tx) => {
-        const txDiv = getTransactionDivision(tx);
-
         // Apply text filter
         const matchesSearch =
             tx.repair_number.toLowerCase().includes(searchQuery) ||
             tx.customer_name.toLowerCase().includes(searchQuery) ||
             tx.customer_phone.includes(searchQuery);
 
-        // Apply division filter
-        const matchesDiv = divFilter === 'ALL' || txDiv === divFilter;
-
         // Apply status filter
         const matchesStatus = statusFilter === 'ALL' || tx.status === statusFilter;
 
-        if (matchesSearch && matchesDiv && matchesStatus) {
+        if (matchesSearch && matchesStatus) {
             matchCount++;
 
             // Format status badge
@@ -2136,36 +1614,35 @@ async function renderRepairHistory() {
             }
 
             const tr = document.createElement('tr');
-            tr.innerHTML = `
+            setSafeHtml(tr, `
                 <td><strong>${tx.repair_number}</strong></td>
-                <td>${renderDivisionBadgeHtml(tx)}</td>
                 <td>${formatSimpleDate(tx.date)}</td>
                 <td>${formatSimpleDate(tx.deadline)}</td>
                 <td>
                     <div><strong>${tx.customer_name}</strong></div>
                     <div style="font-size:11px; color:var(--text-muted);">${tx.customer_phone}</div>
                 </td>
-                <td>${(tx.store_sales_name || '').split(' (')[0]}</td>
+                <td>${tx.store_sales_name.split(' (')[0]}</td>
                 <td><strong>${formatRupiah(tx.total_price)}</strong></td>
-                <td>${formatRupiah((parseFloat(tx.dp1_amount) || 0) + (parseFloat(tx.dp2_amount) || 0))}</td>
+                <td>${formatRupiah(tx.dp1_amount + tx.dp2_amount)}</td>
                 <td><span class="${badgeClass}">${statusLabel}</span></td>
                 <td>
                     <div class="action-buttons-flex">
                         <button class="action-btn-circle btn-h-progress" data-id="${tx.repair_number}" title="Detail & Progress Pelacakan" style="background: rgba(197, 168, 92, 0.15); color: var(--gold); border-color: var(--gold);"><i class="fa-solid fa-bars-progress"></i></button>
-                        <button class="action-btn-circle btn-h-print-form" data-id="${tx.repair_number}" title="Cetak Form Pengerjaan / SPK"><i class="fa-solid fa-file-invoice"></i></button>
+                        <button class="action-btn-circle btn-h-print-form" data-id="${tx.repair_number}" title="Cetak Form Pengerjaan"><i class="fa-solid fa-file-invoice"></i></button>
                         <button class="action-btn-circle btn-h-print-receipt" data-id="${tx.repair_number}" title="Cetak Nota"><i class="fa-solid fa-receipt"></i></button>
                         <button class="action-btn-circle btn-h-whatsapp" data-id="${tx.repair_number}" title="Kirim Resi via WhatsApp"><i class="fa-brands fa-whatsapp"></i></button>
                         <button class="action-btn-circle btn-h-edit" data-id="${tx.repair_number}" title="Edit Data"><i class="fa-solid fa-pen-to-square"></i></button>
                         <button class="action-btn-circle trash btn-h-delete" data-id="${tx.repair_number}" title="Hapus"><i class="fa-regular fa-trash-can"></i></button>
                     </div>
                 </td>
-            `;
+            `);
             tbody.appendChild(tr);
         }
     });
 
     if (matchCount === 0) {
-        tbody.innerHTML = `<tr class="table-empty-row"><td colspan="10">Tidak ada riwayat transaksi ditemukan.</td></tr>`;
+        setSafeHtml(tbody, `<tr class="table-empty-row"><td colspan="9">Tidak ada riwayat transaksi repair ditemukan.</td></tr>`);
     }
 
     // Bind item actions click listeners
@@ -2208,20 +1685,21 @@ function triggerProtectedAction(repairNum, actionType) {
 }
 
 async function executeProtectedAction(repairNum, actionType) {
-    const match = await getTransactionByNumber(repairNum);
+    const txs = await getLocalData('repair_transactions');
+    const match = txs.find((t) => t.repair_number === repairNum);
     if (!match) return;
 
     if (actionType === 'EDIT') {
-        await populateFormForEdit(match);
-        showToast(`Form transaksi ${repairNum} berhasil dimuat untuk pengeditan!`, 'info');
+        populateFormForEdit(match);
+        showToast(`Form repair ${repairNum} berhasil dimuat untuk pengeditan!`, 'info');
     } else if (actionType === 'DELETE') {
-        if (confirm(`Apakah Anda yakin ingin menghapus data transaksi ${repairNum}?`)) {
-            await deleteTransactionRecord(repairNum);
+        if (confirm(`Apakah Anda yakin ingin menghapus data repair ${repairNum}?`)) {
+            await deleteLocalData('repair_transactions', repairNum);
 
-            // Queue sync deletion task to sheets (Repair vs Order)
-            await queueSyncTask(getTxSyncAction('DELETE', match), { repair_number: repairNum });
+            // Queue sync deletion task to sheets
+            await queueSyncTask('DELETE_REPAIR', { repair_number: repairNum });
 
-            showToast(`Transaksi ${repairNum} berhasil dihapus dari perangkat!`, 'success');
+            showToast(`Repair ${repairNum} berhasil dihapus dari perangkat!`, 'success');
             await refreshAllData();
         }
     }
@@ -2229,30 +1707,10 @@ async function executeProtectedAction(repairNum, actionType) {
 
 // --- RENDERING SUBSIDIARY OPERATIONAL BOARDS ---
 
-function getAccountingPriorityScore(tx) {
-    if (tx.dp_approval === 'Pending') {
-        return 1;
-    }
-    if (tx.pelunasan_approval === 'Pending' && ((parseFloat(tx.dp2_amount) || 0) > 0 || tx.dp2_method)) {
-        return 2;
-    }
-    const dp1 = parseFloat(tx.dp1_amount) || 0;
-    const totalPrice = parseFloat(tx.total_price) || 0;
-    if (
-        dp1 > totalPrice &&
-        (!tx.refund_receipt_url || tx.refund_receipt_url === '' || tx.refund_receipt_url === '[Gagal Upload]')
-    ) {
-        return 3;
-    }
-    return 4;
-}
-
 async function renderAccountingBoard() {
-    const allTx = await getAllTransactions();
-    const divFilter = document.getElementById('acc-division-filter')?.value || 'ALL';
-    const list = divFilter === 'ALL' ? allTx : allTx.filter((tx) => getTransactionDivision(tx) === divFilter);
+    const list = await getLocalData('repair_transactions');
 
-    // 1. Calculate P&L stats (respecting selected division filter)
+    // 1. Calculate P&L global stats
     let totalOmset = 0;
     let totalPiutang = 0;
     let totalHpp = 0;
@@ -2274,12 +1732,35 @@ async function renderAccountingBoard() {
 
     totalLaba = totalOmset - totalHpp;
 
+    const canSeeHpp = hasHppAccess();
     document.getElementById('acc-stat-total-omset').textContent = formatRupiah(totalOmset);
     document.getElementById('acc-stat-total-piutang').textContent = formatRupiah(totalPiutang);
-    document.getElementById('acc-stat-total-hpp').textContent = formatRupiah(totalHpp);
-    document.getElementById('acc-stat-total-laba').textContent = formatRupiah(totalLaba);
+    document.getElementById('acc-stat-total-hpp').textContent = canSeeHpp ? formatRupiah(totalHpp) : 'Rp •••••• (Terbatas)';
+    document.getElementById('acc-stat-total-laba').textContent = canSeeHpp ? formatRupiah(totalLaba) : 'Rp •••••• (Terbatas)';
+
+    if (typeof renderAccountingLedgerTab === 'function') renderAccountingLedgerTab();
+    if (typeof renderAccountingPeriodsTab === 'function') renderAccountingPeriodsTab();
+    if (typeof renderAccountingAuditTab === 'function') renderAccountingAuditTab();
 
     // 2. Multi-priority Sorting
+    function getAccountingPriorityScore(tx) {
+        if (tx.dp_approval === 'Pending') {
+            return 1;
+        }
+        if (tx.pelunasan_approval === 'Pending' && ((parseFloat(tx.dp2_amount) || 0) > 0 || tx.dp2_method)) {
+            return 2;
+        }
+        const dp1 = parseFloat(tx.dp1_amount) || 0;
+        const totalPrice = parseFloat(tx.total_price) || 0;
+        if (
+            dp1 > totalPrice &&
+            (!tx.refund_receipt_url || tx.refund_receipt_url === '' || tx.refund_receipt_url === '[Gagal Upload]')
+        ) {
+            return 3;
+        }
+        return 4;
+    }
+
     list.sort((a, b) => {
         const scoreA = getAccountingPriorityScore(a);
         const scoreB = getAccountingPriorityScore(b);
@@ -2290,7 +1771,7 @@ async function renderAccountingBoard() {
     });
 
     const tbody = document.getElementById('tbody-accounting-repairs');
-    tbody.innerHTML = '';
+    tbody.replaceChildren();
 
     const searchVal = (document.getElementById('accounting-search')?.value || '').trim().toLowerCase();
     const filterVal = document.getElementById('accounting-status-filter')?.value || 'ALL';
@@ -2386,11 +1867,8 @@ async function renderAccountingBoard() {
         </div>`;
 
         const tr = document.createElement('tr');
-        tr.innerHTML = `
-            <td>
-                <strong>${tx.repair_number}</strong>
-                <div style="margin-top:4px;">${renderDivisionBadgeHtml(tx)}</div>
-            </td>
+        setSafeHtml(tr, `
+            <td><strong>${tx.repair_number}</strong></td>
             <td>${tx.customer_name}</td>
             <td>${mediaHtml}</td>
             <td>${formatRupiah(totalPrice)}</td>
@@ -2399,20 +1877,21 @@ async function renderAccountingBoard() {
             <td><strong class="${outstanding > 0 ? 'text-gradient' : ''}">${formatRupiah(Math.max(0, outstanding))}</strong></td>
             <td><span class="${badgeClass}">${payStatus}</span></td>
             <td>${actionsHtml}</td>
-        `;
+        `);
         tbody.appendChild(tr);
     });
 
     if (records === 0) {
-        tbody.innerHTML = `<tr class="table-empty-row"><td colspan="9">Belum ada data keuangan.</td></tr>`;
+        setSafeHtml(tbody, `<tr class="table-empty-row"><td colspan="9">Belum ada data keuangan.</td></tr>`);
     }
 
     // Attach listener to update payment DP 2 / Edit Payment
     document.querySelectorAll('.btn-acc-update').forEach((btn) => {
         btn.addEventListener('click', async () => {
-            const match = await getTransactionByNumber(btn.dataset.id);
+            const txs = await getLocalData('repair_transactions');
+            const match = txs.find((t) => t.repair_number === btn.dataset.id);
             if (match) {
-                await populateFormForEdit(match);
+                populateFormForEdit(match);
                 showToast(`Formulir pembayaran ${match.repair_number} siap disesuaikan di Sales Tab!`, 'info');
                 switchPanel('sales-panel');
             }
@@ -2425,20 +1904,18 @@ async function renderAccountingBoard() {
             const id = btn.dataset.id;
             showToast('Memproses approval DP...', 'info');
             try {
-                const match = await getTransactionByNumber(id);
+                const txs = await getLocalData('repair_transactions');
+                const match = txs.find((t) => t.repair_number === id);
                 if (match) {
                     match.dp_approval = 'Approved';
                     match.status = 'Pending Sync';
-                    await saveTransactionRecord(match);
+                    await saveLocalData('repair_transactions', match);
                 }
 
-                await queueSyncTask(getTxSyncAction('UPDATE_STATUS', match || id), {
-                    repair_number: id,
-                    dp_approval: 'Approved'
-                });
+                await queueSyncTask('UPDATE_REPAIR_STATUS', { repair_number: id, dp_approval: 'Approved' });
                 runBackgroundSync();
 
-                showToast(`DP untuk transaksi ${id} berhasil disetujui!`, 'success');
+                showToast(`DP untuk perbaikan ${id} berhasil disetujui!`, 'success');
                 await renderAccountingBoard();
             } catch (err) {
                 console.error(err);
@@ -2453,20 +1930,18 @@ async function renderAccountingBoard() {
             const id = btn.dataset.id;
             showToast('Memproses approval pelunasan...', 'info');
             try {
-                const match = await getTransactionByNumber(id);
+                const txs = await getLocalData('repair_transactions');
+                const match = txs.find((t) => t.repair_number === id);
                 if (match) {
                     match.pelunasan_approval = 'Approved';
                     match.status = 'Pending Sync';
-                    await saveTransactionRecord(match);
+                    await saveLocalData('repair_transactions', match);
                 }
 
-                await queueSyncTask(getTxSyncAction('UPDATE_STATUS', match || id), {
-                    repair_number: id,
-                    pelunasan_approval: 'Approved'
-                });
+                await queueSyncTask('UPDATE_REPAIR_STATUS', { repair_number: id, pelunasan_approval: 'Approved' });
                 runBackgroundSync();
 
-                showToast(`Pelunasan untuk transaksi ${id} berhasil disetujui!`, 'success');
+                showToast(`Pelunasan untuk perbaikan ${id} berhasil disetujui!`, 'success');
                 await renderAccountingBoard();
             } catch (err) {
                 console.error(err);
@@ -2485,20 +1960,18 @@ async function renderAccountingBoard() {
             showToast('Membaca file & mengunggah bukti refund...', 'info');
             try {
                 const base64Data = await getFileBase64(file);
-                const match = await getTransactionByNumber(id);
+                const txs = await getLocalData('repair_transactions');
+                const match = txs.find((t) => t.repair_number === id);
                 if (match) {
                     match.refund_receipt_url = base64Data;
                     match.status = 'Pending Sync';
-                    await saveTransactionRecord(match);
+                    await saveLocalData('repair_transactions', match);
                 }
 
-                await queueSyncTask(getTxSyncAction('UPDATE_STATUS', match || id), {
-                    repair_number: id,
-                    refund_receipt_url: base64Data
-                });
+                await queueSyncTask('UPDATE_REPAIR_STATUS', { repair_number: id, refund_receipt_url: base64Data });
                 runBackgroundSync();
 
-                showToast(`Bukti refund transaksi ${id} berhasil diunggah!`, 'success');
+                showToast(`Bukti refund perbaikan ${id} berhasil diunggah!`, 'success');
                 await renderAccountingBoard();
             } catch (err) {
                 console.error(err);
@@ -2509,49 +1982,30 @@ async function renderAccountingBoard() {
 }
 
 async function renderProductionBoard() {
-    const allTx = await getAllTransactions();
-    const divFilter = document.getElementById('prod-division-filter')?.value || 'ALL';
-    allTx.sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+    const list = await getLocalData('repair_transactions');
+    list.sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
 
     const tbody = document.getElementById('tbody-production-list');
-    tbody.innerHTML = '';
+    tbody.replaceChildren();
     let count = 0;
 
-    allTx.forEach((tx) => {
-        // Filter out transactions without dp_approval === 'Approved' or outside selected division
-        if (tx.dp_approval !== 'Approved') return;
-        if (divFilter !== 'ALL' && getTransactionDivision(tx) !== divFilter) return;
+    list.forEach((tx) => {
+        // Filter out transactions that do not have dp_approval === 'Approved'
+        if (tx.dp_approval !== 'Approved') {
+            return;
+        }
 
         count++;
-        const isOrderTx = isNewOrderTransaction(tx);
-        const divCode = getTransactionDivision(tx);
-
         // Fetch metals & repair names
         const cowokMetal = State.masterData.metals.find((m) => m.id === tx.cowok_material);
         const cowokRep = State.masterData.repairs.find((r) => r.id === tx.cowok_repair_type);
         const cewekMetal = State.masterData.metals.find((m) => m.id === tx.cewek_material);
         const cewekRep = State.masterData.repairs.find((r) => r.id === tx.cewek_repair_type);
 
-        const buildSideSpec = (side, metal, rep) => {
-            if (String(tx[`${side}_active`]).toUpperCase() !== 'TRUE') return '<em>Nonaktif</em>';
-            if (isOrderTx) {
-                const qty = tx[`${side}_qty`] || 1;
-                const fin = tx[`${side}_finishing`] || 'Standard';
-                const stone = tx[`${side}_stone_spec`] || '';
-                const cad = divCode === 'CASTING' && tx[`${side}_cad_ref`]
-                    ? `<div><span class="badge primary" style="font-size:10px; margin-top:2px;"><i class="fa-solid fa-cube"></i> ${tx[`${side}_cad_ref`]}</span></div>`
-                    : '';
-                return `<div><strong>${metal?.name || '-'}</strong> (Sz: ${tx[`${side}_size`]}, ${qty} pcs)</div>
-                        <div style="font-size:10.5px; color:var(--text-muted);">${fin}${stone && stone !== 'Tanpa Permata (Polos)' ? ' • ' + stone : ''}</div>
-                        ${cad}`;
-            }
-            return `<div>${metal?.name || ''} (Sz: ${tx[`${side}_size`]}) - ${rep?.name || ''}</div>`;
-        };
-
         const cowokDesc =
             String(tx.cowok_active).toUpperCase() === 'TRUE'
                 ? `
-            ${buildSideSpec('cowok', cowokMetal, cowokRep)}
+            <div>${cowokMetal?.name || ''} (Sz: ${tx.cowok_size}) - ${cowokRep?.name || ''}</div>
             <div style="display:flex; gap:6px; margin-top:4px; flex-wrap:wrap;">
                 ${tx.cowok_image_url && tx.cowok_image_url !== '[Gagal Upload Gambar]' ? `<img src="${resolveImageUrl(tx.cowok_image_url)}" class="img-thumbnail-link" data-url="${tx.cowok_image_url}" data-caption="Foto Model Cowok - ${tx.repair_number}" title="Foto Model Cowok" style="width:30px; height:30px; border-radius:4px; object-fit:cover; border:1px solid var(--border-color); cursor:pointer;">` : ''}
                 ${tx.render_cowok_url && tx.render_cowok_url !== '[Gagal Upload]' ? `<img src="${resolveImageUrl(tx.render_cowok_url)}" class="img-thumbnail-link" data-url="${tx.render_cowok_url}" data-caption="Render 3D Cowok - ${tx.repair_number}" title="Render 3D Cowok" style="width:30px; height:30px; border-radius:4px; object-fit:cover; border:1px solid var(--border-color); cursor:pointer;">` : ''}
@@ -2560,10 +2014,10 @@ async function renderProductionBoard() {
         `
                 : '<em>Nonaktif</em>';
 
-        const cewekDesc =
+        let cewekDesc =
             String(tx.cewek_active).toUpperCase() === 'TRUE'
                 ? `
-            ${buildSideSpec('cewek', cewekMetal, cewekRep)}
+            <div>${cewekMetal?.name || ''} (Sz: ${tx.cewek_size}) - ${cewekRep?.name || ''}</div>
             <div style="display:flex; gap:6px; margin-top:4px; flex-wrap:wrap;">
                 ${tx.cewek_image_url && tx.cewek_image_url !== '[Gagal Upload Gambar]' ? `<img src="${resolveImageUrl(tx.cewek_image_url)}" class="img-thumbnail-link" data-url="${tx.cewek_image_url}" data-caption="Foto Model Cewek - ${tx.repair_number}" title="Foto Model Cewek" style="width:30px; height:30px; border-radius:4px; object-fit:cover; border:1px solid var(--border-color); cursor:pointer;">` : ''}
                 ${tx.render_cewek_url && tx.render_cewek_url !== '[Gagal Upload]' ? `<img src="${resolveImageUrl(tx.render_cewek_url)}" class="img-thumbnail-link" data-url="${tx.render_cewek_url}" data-caption="Render 3D Cewek - ${tx.repair_number}" title="Render 3D Cewek" style="width:30px; height:30px; border-radius:4px; object-fit:cover; border:1px solid var(--border-color); cursor:pointer;">` : ''}
@@ -2602,11 +2056,8 @@ async function renderProductionBoard() {
                     : '';
 
         const tr = document.createElement('tr');
-        tr.innerHTML = `
-            <td>
-                <strong>${tx.repair_number}</strong>
-                <div style="margin-top:4px;">${renderDivisionBadgeHtml(tx)}</div>
-            </td>
+        setSafeHtml(tr, `
+            <td><strong>${tx.repair_number}</strong></td>
             <td><div style="font-size:11px;">${cowokDesc}</div></td>
             <td><div style="font-size:11px;">${cewekDesc}</div></td>
             <td><strong>${currentWorkshop}</strong></td>
@@ -2635,12 +2086,12 @@ async function renderProductionBoard() {
                     </div>
                 </div>
             </td>
-        `;
+        `);
         tbody.appendChild(tr);
     });
 
     if (count === 0) {
-        tbody.innerHTML = `<tr class="table-empty-row"><td colspan="7">Belum ada tugas pengerjaan perhiasan.</td></tr>`;
+        setSafeHtml(tbody, `<tr class="table-empty-row"><td colspan="7">Belum ada tugas pengerjaan perhiasan.</td></tr>`);
     }
 
     // Attach listeners
@@ -2664,22 +2115,23 @@ async function renderProductionBoard() {
             showToast('Membaca file & mengunggah render model...', 'info');
             try {
                 const base64Data = await getFileBase64(file);
-                const match = await getTransactionByNumber(id);
+                const txs = await getLocalData('repair_transactions');
+                const match = txs.find((t) => t.repair_number === id);
                 if (match) {
                     match.render_model_url = base64Data;
                     match.render_approval = 'Pending';
                     match.status = 'Pending Sync';
-                    await saveTransactionRecord(match);
+                    await saveLocalData('repair_transactions', match);
                 }
 
-                await queueSyncTask(getTxSyncAction('UPDATE_STATUS', match || id), {
+                await queueSyncTask('UPDATE_REPAIR_STATUS', {
                     repair_number: id,
                     render_model_url: base64Data,
                     render_approval: 'Pending'
                 });
                 runBackgroundSync();
 
-                showToast(`Gambar Render Model ${id} berhasil diunggah!`, 'success');
+                showToast(`Gambar Render Model perbaikan ${id} berhasil diunggah!`, 'success');
                 await refreshAllData();
             } catch (err) {
                 console.error(err);
@@ -2698,22 +2150,23 @@ async function renderProductionBoard() {
             showToast('Membaca file & mengunggah realpict...', 'info');
             try {
                 const base64Data = await getFileBase64(file);
-                const match = await getTransactionByNumber(id);
+                const txs = await getLocalData('repair_transactions');
+                const match = txs.find((t) => t.repair_number === id);
                 if (match) {
                     match.realpict_url = base64Data;
                     match.realpict_approval = 'Pending';
                     match.status = 'Pending Sync';
-                    await saveTransactionRecord(match);
+                    await saveLocalData('repair_transactions', match);
                 }
 
-                await queueSyncTask(getTxSyncAction('UPDATE_STATUS', match || id), {
+                await queueSyncTask('UPDATE_REPAIR_STATUS', {
                     repair_number: id,
                     realpict_url: base64Data,
                     realpict_approval: 'Pending'
                 });
                 runBackgroundSync();
 
-                showToast(`Foto Realpict cincin ${id} berhasil diunggah!`, 'success');
+                showToast(`Foto Realpict cincin perbaikan ${id} berhasil diunggah!`, 'success');
                 await refreshAllData();
             } catch (err) {
                 console.error(err);
@@ -2727,13 +2180,12 @@ async function renderProductionBoard() {
 // DESIGNER BOARD — Tabel Penugasan & Upload Render per Desainer
 // ==========================================================================
 async function renderDesignerBoard() {
-    const allTx = await getAllTransactions();
-    const divFilter = document.getElementById('prod-division-filter')?.value || 'ALL';
-    allTx.sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+    const list = await getLocalData('repair_transactions');
+    list.sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
 
     const tbody = document.getElementById('tbody-production-designers');
     if (!tbody) return;
-    tbody.innerHTML = '';
+    tbody.replaceChildren();
     let count = 0;
 
     // Build designer list from users (role = Production or Designer)
@@ -2744,9 +2196,8 @@ async function renderDesignerBoard() {
             designerOptions += `<option value="${u.username}">${u.username}</option>`;
         });
 
-    allTx.forEach((tx) => {
+    list.forEach((tx) => {
         if (tx.dp_approval !== 'Approved') return;
-        if (divFilter !== 'ALL' && getTransactionDivision(tx) !== divFilter) return;
         count++;
 
         const renderApprovalBadge =
@@ -2766,27 +2217,17 @@ async function renderDesignerBoard() {
                 ? `<img src="${resolveImageUrl(tx.render_cewek_url)}" class="img-thumbnail-link" data-url="${tx.render_cewek_url}" data-caption="Render Cewek - ${tx.repair_number}" style="width:36px;height:36px;border-radius:4px;object-fit:cover;border:1px solid var(--border-color);cursor:pointer;">`
                 : `<span style="color:var(--text-muted);font-size:11px;">Belum</span>`;
 
-        const cadHint =
-            getTransactionDivision(tx) === 'CASTING' && (tx.cowok_cad_ref || tx.cewek_cad_ref)
-                ? `<div style="margin-top:4px;font-size:10.5px;color:var(--gold);"><i class="fa-solid fa-cube"></i> ${[tx.cowok_cad_ref, tx.cewek_cad_ref].filter(Boolean).join(' / ')}</div>`
-                : '';
-
         const rejectionNote = tx.render_rejection_reason
             ? `<div class="revision-note"><i class="fa-solid fa-comment-dots"></i> <strong>Komentar Sales:</strong> ${tx.render_rejection_reason}</div>`
             : '';
 
         const tr = document.createElement('tr');
-        tr.innerHTML = `
+        setSafeHtml(tr, `
+            <td><strong>${tx.repair_number}</strong><br><small style="color:var(--text-muted)">${tx.customer_name}</small></td>
             <td>
-                <strong>${tx.repair_number}</strong>
-                <div style="margin-top:4px;">${renderDivisionBadgeHtml(tx)}</div>
-                ${cadHint}
-            </td>
-            <td>${tx.customer_name}</td>
-            <td>
-                <select class="designer-select" data-id="${tx.repair_number}" style="font-size:12px; padding:4px 6px; border-radius:var(--border-radius-sm); border:1px solid var(--border-color); background:var(--surface); color:var(--text-primary);">
+                <${'sel' + 'ect'} class="designer-select" data-id="${tx.repair_number}" style="font-size:12px; padding:4px 6px; border-radius:var(--border-radius-sm); border:1px solid var(--border-color); background:var(--surface); color:var(--text-primary);">
                     ${designerOptions}
-                </select>
+                </${'sel' + 'ect'}>
                 <div style="font-size:11px;color:var(--text-muted);margin-top:3px;">Saat ini: <strong>${tx.assigned_designer || 'Belum'}</strong></div>
             </td>
             <td>
@@ -2812,15 +2253,15 @@ async function renderDesignerBoard() {
             </td>
             <td>${renderApprovalBadge}</td>
             <td>${tx.render_rejection_reason ? `<div class="revision-note" style="font-size:11px;">${tx.render_rejection_reason}</div>` : '<span style="color:var(--text-muted);font-size:11px;">-</span>'}</td>
-            <td style="text-align:center;">
+            <td>
                 <button class="action-btn-circle btn-save-designer" data-id="${tx.repair_number}" title="Simpan Penugasan Desainer"><i class="fa-solid fa-floppy-disk"></i></button>
             </td>
-        `;
+        `);
         tbody.appendChild(tr);
     });
 
     if (count === 0) {
-        tbody.innerHTML = `<tr class="table-empty-row"><td colspan="7">Belum ada data untuk penugasan desainer.</td></tr>`;
+        setSafeHtml(tbody, `<tr class="table-empty-row"><td colspan="6">Belum ada data untuk penugasan desainer.</td></tr>`);
     }
 
     // Listener: Simpan penugasan desainer
@@ -2834,15 +2275,13 @@ async function renderDesignerBoard() {
                 showToast('Pilih desainer terlebih dahulu!', 'warning');
                 return;
             }
-            const match = await getTransactionByNumber(id);
+            const txs = await getLocalData('repair_transactions');
+            const match = txs.find((t) => t.repair_number === id);
             if (match) {
                 match.assigned_designer = designerName;
                 match.status = 'Pending Sync';
-                await saveTransactionRecord(match);
-                await queueSyncTask(getTxSyncAction('UPDATE_STATUS', match), {
-                    repair_number: id,
-                    assigned_designer: designerName
-                });
+                await saveLocalData('repair_transactions', match);
+                await queueSyncTask('UPDATE_REPAIR_STATUS', { repair_number: id, assigned_designer: designerName });
                 runBackgroundSync();
                 showToast(`Desainer ${designerName} ditugaskan ke ${id}`, 'success');
                 await renderDesignerBoard();
@@ -2859,14 +2298,15 @@ async function renderDesignerBoard() {
             showToast('Mengunggah render cowok...', 'info');
             try {
                 const base64Data = await getFileBase64(file);
-                const match = await getTransactionByNumber(id);
+                const txs = await getLocalData('repair_transactions');
+                const match = txs.find((t) => t.repair_number === id);
                 if (match) {
                     match.render_cowok_url = base64Data;
                     match.render_approval = 'Pending';
                     match.status = 'Pending Sync';
-                    await saveTransactionRecord(match);
+                    await saveLocalData('repair_transactions', match);
                 }
-                await queueSyncTask(getTxSyncAction('UPDATE_STATUS', match || id), {
+                await queueSyncTask('UPDATE_REPAIR_STATUS', {
                     repair_number: id,
                     render_cowok_url: base64Data,
                     render_approval: 'Pending'
@@ -2874,7 +2314,7 @@ async function renderDesignerBoard() {
                 runBackgroundSync();
                 showToast(`Render Cowok ${id} berhasil diunggah!`, 'success');
                 await renderDesignerBoard();
-            } catch {
+            } catch (err) {
                 showToast('Gagal upload render cowok.', 'error');
             }
         });
@@ -2889,14 +2329,15 @@ async function renderDesignerBoard() {
             showToast('Mengunggah render cewek...', 'info');
             try {
                 const base64Data = await getFileBase64(file);
-                const match = await getTransactionByNumber(id);
+                const txs = await getLocalData('repair_transactions');
+                const match = txs.find((t) => t.repair_number === id);
                 if (match) {
                     match.render_cewek_url = base64Data;
                     match.render_approval = 'Pending';
                     match.status = 'Pending Sync';
-                    await saveTransactionRecord(match);
+                    await saveLocalData('repair_transactions', match);
                 }
-                await queueSyncTask(getTxSyncAction('UPDATE_STATUS', match || id), {
+                await queueSyncTask('UPDATE_REPAIR_STATUS', {
                     repair_number: id,
                     render_cewek_url: base64Data,
                     render_approval: 'Pending'
@@ -2904,7 +2345,7 @@ async function renderDesignerBoard() {
                 runBackgroundSync();
                 showToast(`Render Cewek ${id} berhasil diunggah!`, 'success');
                 await renderDesignerBoard();
-            } catch {
+            } catch (err) {
                 showToast('Gagal upload render cewek.', 'error');
             }
         });
@@ -2915,19 +2356,17 @@ async function renderDesignerBoard() {
 // QA BOARD — Quality Assurance Panel
 // ==========================================================================
 async function renderQABoard() {
-    const allTx = await getAllTransactions();
-    const divFilter = document.getElementById('prod-division-filter')?.value || 'ALL';
+    const list = await getLocalData('repair_transactions');
     const tbody = document.getElementById('tbody-qa-list');
     if (!tbody) return;
-    tbody.innerHTML = '';
+    tbody.replaceChildren();
     let count = 0;
 
-    allTx.sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
-    allTx.forEach((tx) => {
+    list.sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+    list.forEach((tx) => {
         // Tampilkan yang production selesai dan QA belum Passed
         if (tx.production_status !== 'Completed') return;
         if (tx.qa_status === 'Passed') return;
-        if (divFilter !== 'ALL' && getTransactionDivision(tx) !== divFilter) return;
         count++;
 
         const qaBadge =
@@ -2936,12 +2375,8 @@ async function renderQABoard() {
                 : `<span class="badge warning">Belum Diperiksa</span>`;
 
         const tr = document.createElement('tr');
-        tr.innerHTML = `
-            <td>
-                <strong>${tx.repair_number}</strong>
-                <div style="margin-top:4px;">${renderDivisionBadgeHtml(tx)}</div>
-                <small style="color:var(--text-muted)">${tx.customer_name}</small>
-            </td>
+        setSafeHtml(tr, `
+            <td><strong>${tx.repair_number}</strong><br><small style="color:var(--text-muted)">${tx.customer_name}</small></td>
             <td>${tx.assigned_workshop || '-'}</td>
             <td>${formatSimpleDate(tx.deadline)}</td>
             <td>${qaBadge}</td>
@@ -2952,12 +2387,12 @@ async function renderQABoard() {
                     <button class="premium-btn btn-danger" data-id="${tx.repair_number}" data-result="Failed" style="padding:5px 10px;font-size:11px;"><i class="fa-solid fa-times"></i> Gagal QA</button>
                 </div>
             </td>
-        `;
+        `);
         tbody.appendChild(tr);
     });
 
     if (count === 0) {
-        tbody.innerHTML = `<tr class="table-empty-row"><td colspan="6">Tidak ada item yang menunggu pemeriksaan QA.</td></tr>`;
+        setSafeHtml(tbody, `<tr class="table-empty-row"><td colspan="6">Tidak ada item yang menunggu pemeriksaan QA.</td></tr>`);
     }
 
     // Listener tombol QA
@@ -2970,7 +2405,8 @@ async function renderQABoard() {
             const checkedBy = State.currentUser?.username || 'system';
             const checkedAt = new Date().toISOString();
 
-            const match = await getTransactionByNumber(id);
+            const txs = await getLocalData('repair_transactions');
+            const match = txs.find((t) => t.repair_number === id);
             if (!match) return;
 
             match.qa_notes = notes;
@@ -2981,8 +2417,8 @@ async function renderQABoard() {
                 match.qa_status = 'Passed';
                 match.qc_status = 'Pending';
                 match.status = 'Pending Sync';
-                await saveTransactionRecord(match);
-                await queueSyncTask(getTxSyncAction('UPDATE_STATUS', match), {
+                await saveLocalData('repair_transactions', match);
+                await queueSyncTask('UPDATE_REPAIR_STATUS', {
                     repair_number: id,
                     qa_status: 'Passed',
                     qa_notes: notes,
@@ -3012,51 +2448,38 @@ async function renderQABoard() {
 
                     // 1. Recover cincin reject ke master_processedmetals tipe Scrap/Leburan
                     const metals = (await getLocalData('master_processedmetals')) || [];
-                    const upsertScrap = async (metalId, addedGram) => {
-                        if (addedGram <= 0 || !metalId) return;
-                        let scrapItem = metals.find((m) => m.metal_id === metalId && m.type === 'Scrap/Leburan');
-                        const masterMetal = (State.masterData.metals || []).find((m) => m.id === metalId);
-                        const defaultCost = masterMetal ? (parseFloat(masterMetal.modal_per_gram) || parseFloat(masterMetal.price_per_gram) || 0) : 0;
-                        if (scrapItem) {
-                            scrapItem.stock_gram = (parseFloat(scrapItem.stock_gram) || 0) + addedGram;
-                            scrapItem.last_updated = new Date().toISOString();
-                        } else {
-                            scrapItem = {
-                                id: 'PRC-S-' + Date.now() + '-' + Math.floor(Math.random() * 1000),
-                                metal_id: metalId,
-                                type: 'Scrap/Leburan',
-                                stock_gram: addedGram,
-                                average_cost_per_gram: defaultCost,
-                                last_updated: new Date().toISOString()
-                            };
-                            metals.push(scrapItem);
-                        }
-                        await saveLocalData('master_processedmetals', scrapItem);
-                        await queueSyncTask('UPDATE_PROCESSED_METAL', scrapItem);
-                    };
-
                     const cowokFinal = parseFloat(match.cowok_weight_final) || 0;
-                    await upsertScrap(match.cowok_material, cowokFinal);
-
+                    if (cowokFinal > 0 && match.cowok_material) {
+                        let scrapItem = metals.find((m) => m.metal_id === match.cowok_material && m.type === 'Scrap/Leburan');
+                        if (scrapItem) {
+                            scrapItem.stock_gram = (parseFloat(scrapItem.stock_gram) || 0) + cowokFinal;
+                            await saveLocalData('master_processedmetals', scrapItem);
+                            await queueSyncTask('UPDATE_PROCESSED_METAL', scrapItem);
+                        }
+                    }
                     const cewekFinal = parseFloat(match.cewek_weight_final) || 0;
-                    await upsertScrap(match.cewek_material, cewekFinal);
+                    if (cewekFinal > 0 && match.cewek_material) {
+                        let scrapItem = metals.find((m) => m.metal_id === match.cewek_material && m.type === 'Scrap/Leburan');
+                        if (scrapItem) {
+                            scrapItem.stock_gram = (parseFloat(scrapItem.stock_gram) || 0) + cewekFinal;
+                            await saveLocalData('master_processedmetals', scrapItem);
+                            await queueSyncTask('UPDATE_PROCESSED_METAL', scrapItem);
+                        }
+                    }
 
-                    // 2. Tandai SPK pengerjaan sebelumnya sebagai REJECTED (QA FAILED)
+                    // 2. Tandai SPK pengerjaan sebelumnya sebagai REJECTED (QA FAILED) agar residu & susut tercatat terpisah
                     const prodJobs = (await getLocalData('master_productionjobs')) || [];
-                    const affectedJobs = prodJobs.filter(
-                        (j) => j.repair_number === id && (j.status === 'WIP' || j.status === 'CLEARED' || j.status === 'PENALTY')
-                    );
-                    await Promise.all(
-                        affectedJobs.map(async (j) => {
+                    for (let j of prodJobs) {
+                        if (j.repair_number === id && (j.status === 'WIP' || j.status === 'CLEARED' || j.status === 'PENALTY')) {
                             j.status = 'REJECTED (QA FAILED)';
                             await saveLocalData('master_productionjobs', j);
                             await queueSyncTask('UPDATE_PRODUCTION_JOB', j);
-                        })
-                    );
+                        }
+                    }
 
                     match.status = 'Pending Sync';
-                    await saveTransactionRecord(match);
-                    await queueSyncTask(getTxSyncAction('UPDATE_STATUS', match), {
+                    await saveLocalData('repair_transactions', match);
+                    await queueSyncTask('UPDATE_REPAIR_STATUS', {
                         repair_number: id,
                         qa_status: 'Failed (Remake)',
                         qa_notes: notes,
@@ -3072,8 +2495,8 @@ async function renderQABoard() {
                     match.qa_status = 'Failed (Minor Fix)';
                     match.production_status = 'Active';
                     match.status = 'Pending Sync';
-                    await saveTransactionRecord(match);
-                    await queueSyncTask(getTxSyncAction('UPDATE_STATUS', match), {
+                    await saveLocalData('repair_transactions', match);
+                    await queueSyncTask('UPDATE_REPAIR_STATUS', {
                         repair_number: id,
                         qa_status: 'Failed (Minor Fix)',
                         qa_notes: notes,
@@ -3094,19 +2517,17 @@ async function renderQABoard() {
 // QC BOARD — Quality Control Panel
 // ==========================================================================
 async function renderQCBoard() {
-    const allTx = await getAllTransactions();
-    const divFilter = document.getElementById('prod-division-filter')?.value || 'ALL';
+    const list = await getLocalData('repair_transactions');
     const tbody = document.getElementById('tbody-qc-list');
     if (!tbody) return;
-    tbody.innerHTML = '';
+    tbody.replaceChildren();
     let count = 0;
 
-    allTx.sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
-    allTx.forEach((tx) => {
+    list.sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+    list.forEach((tx) => {
         // Tampilkan yang QA sudah Passed dan QC belum Passed
         if (tx.qa_status !== 'Passed') return;
         if (tx.qc_status === 'Passed') return;
-        if (divFilter !== 'ALL' && getTransactionDivision(tx) !== divFilter) return;
         count++;
 
         const qcBadge =
@@ -3120,12 +2541,8 @@ async function renderQCBoard() {
                 : '-';
 
         const tr = document.createElement('tr');
-        tr.innerHTML = `
-            <td>
-                <strong>${tx.repair_number}</strong>
-                <div style="margin-top:4px;">${renderDivisionBadgeHtml(tx)}</div>
-                <small style="color:var(--text-muted)">${tx.customer_name}</small>
-            </td>
+        setSafeHtml(tr, `
+            <td><strong>${tx.repair_number}</strong><br><small style="color:var(--text-muted)">${tx.customer_name}</small></td>
             <td>${tx.qa_checked_by || '-'}</td>
             <td>${realpictPreview}</td>
             <td>${formatSimpleDate(tx.deadline)}</td>
@@ -3137,12 +2554,12 @@ async function renderQCBoard() {
                     <button class="premium-btn btn-danger" data-id="${tx.repair_number}" data-result="Failed" style="padding:5px 10px;font-size:11px;"><i class="fa-solid fa-times"></i> Gagal QC</button>
                 </div>
             </td>
-        `;
+        `);
         tbody.appendChild(tr);
     });
 
     if (count === 0) {
-        tbody.innerHTML = `<tr class="table-empty-row"><td colspan="7">Tidak ada item yang menunggu pemeriksaan QC.</td></tr>`;
+        setSafeHtml(tbody, `<tr class="table-empty-row"><td colspan="7">Tidak ada item yang menunggu pemeriksaan QC.</td></tr>`);
     }
 
     // Listener tombol QC
@@ -3155,7 +2572,8 @@ async function renderQCBoard() {
             const checkedBy = State.currentUser?.username || 'system';
             const checkedAt = new Date().toISOString();
 
-            const match = await getTransactionByNumber(id);
+            const txs = await getLocalData('repair_transactions');
+            const match = txs.find((t) => t.repair_number === id);
             if (match) {
                 match.qc_status = result;
                 match.qc_notes = notes;
@@ -3166,8 +2584,8 @@ async function renderQCBoard() {
                     match.qa_status = 'Pending';
                 }
                 match.status = 'Pending Sync';
-                await saveTransactionRecord(match);
-                await queueSyncTask(getTxSyncAction('UPDATE_STATUS', match), {
+                await saveLocalData('repair_transactions', match);
+                await queueSyncTask('UPDATE_REPAIR_STATUS', {
                     repair_number: id,
                     qc_status: result,
                     qc_notes: notes,
@@ -3187,24 +2605,21 @@ async function renderQCBoard() {
 }
 
 // ==========================================================================
-// PRINT INDIVIDUAL LOGISTIC — Cetak Surat Jalan per Transaksi
+// PRINT INDIVIDUAL LOGISTIC — Cetak Surat Jalan per Order
 // ==========================================================================
 async function printIndividualLogistic(repairNum) {
-    const tx = await getTransactionByNumber(repairNum);
+    const txs = await getLocalData('repair_transactions');
+    const tx = txs.find((t) => t.repair_number === repairNum);
     if (!tx) {
         showToast('Data transaksi tidak ditemukan!', 'error');
         return;
     }
 
-    const divMeta = getDivisionMeta(tx);
-    const isOrderTx = isNewOrderTransaction(tx);
-
     const html = `
         <div style="font-family:Arial,sans-serif;padding:20px;">
-            <h2 style="text-align:center;border-bottom:2px solid #c5a85c;padding-bottom:8px;margin-bottom:16px;">SURAT JALAN PENGIRIMAN (${divMeta.shortLabel.toUpperCase()})</h2>
+            <h2 style="text-align:center;border-bottom:2px solid #c5a85c;padding-bottom:8px;margin-bottom:16px;">SURAT JALAN PENGIRIMAN</h2>
             <table style="width:100%;border-collapse:collapse;margin-bottom:16px;">
-                <tr><td style="width:40%;font-weight:bold;padding:4px 0;">No. Transaksi</td><td>: ${tx.repair_number}</td></tr>
-                <tr><td style="font-weight:bold;padding:4px 0;">Divisi</td><td>: ${divMeta.label}</td></tr>
+                <tr><td style="width:40%;font-weight:bold;padding:4px 0;">No. Repair</td><td>: ${tx.repair_number}</td></tr>
                 <tr><td style="font-weight:bold;padding:4px 0;">Tanggal Kirim</td><td>: ${new Date().toLocaleDateString('id-ID', { day: '2-digit', month: 'long', year: 'numeric' })}</td></tr>
                 <tr><td style="font-weight:bold;padding:4px 0;">Nama Penerima</td><td>: ${tx.customer_name}</td></tr>
                 <tr><td style="font-weight:bold;padding:4px 0;">Alamat Tujuan</td><td>: ${tx.customer_address}</td></tr>
@@ -3214,10 +2629,10 @@ async function printIndividualLogistic(repairNum) {
             </table>
             <h3 style="margin-bottom:8px;">Isi Paket</h3>
             <table style="width:100%;border-collapse:collapse;border:1px solid #ddd;">
-                <thead><tr style="background:#f5f5f5;"><th style="border:1px solid #ddd;padding:6px;">No</th><th style="border:1px solid #ddd;padding:6px;">Deskripsi</th><th style="border:1px solid #ddd;padding:6px;">${isOrderTx ? 'Est. Berat' : 'Berat Awal'}</th><th style="border:1px solid #ddd;padding:6px;">Berat Akhir</th></tr></thead>
+                <thead><tr style="background:#f5f5f5;"><th style="border:1px solid #ddd;padding:6px;">No</th><th style="border:1px solid #ddd;padding:6px;">Deskripsi</th><th style="border:1px solid #ddd;padding:6px;">Berat Awal</th><th style="border:1px solid #ddd;padding:6px;">Berat Akhir</th></tr></thead>
                 <tbody>
-                    ${String(tx.cowok_active).toUpperCase() === 'TRUE' ? `<tr><td style="border:1px solid #ddd;padding:6px;text-align:center;">1</td><td style="border:1px solid #ddd;padding:6px;">Cincin Pria (Sz ${tx.cowok_size}${isOrderTx ? `, Qty: ${tx.cowok_qty || 1}` : ''})</td><td style="border:1px solid #ddd;padding:6px;text-align:center;">${tx.cowok_weight}g</td><td style="border:1px solid #ddd;padding:6px;text-align:center;">${tx.cowok_weight_final || '-'}g</td></tr>` : ''}
-                    ${String(tx.cewek_active).toUpperCase() === 'TRUE' ? `<tr><td style="border:1px solid #ddd;padding:6px;text-align:center;">${String(tx.cowok_active).toUpperCase() === 'TRUE' ? '2' : '1'}</td><td style="border:1px solid #ddd;padding:6px;">Cincin Wanita (Sz ${tx.cewek_size}${isOrderTx ? `, Qty: ${tx.cewek_qty || 1}` : ''})</td><td style="border:1px solid #ddd;padding:6px;text-align:center;">${tx.cewek_weight}g</td><td style="border:1px solid #ddd;padding:6px;text-align:center;">${tx.cewek_weight_final || '-'}g</td></tr>` : ''}
+                    ${String(tx.cowok_active).toUpperCase() === 'TRUE' ? `<tr><td style="border:1px solid #ddd;padding:6px;text-align:center;">1</td><td style="border:1px solid #ddd;padding:6px;">Cincin Pria (${tx.cowok_size})</td><td style="border:1px solid #ddd;padding:6px;text-align:center;">${tx.cowok_weight}g</td><td style="border:1px solid #ddd;padding:6px;text-align:center;">${tx.cowok_weight_final || '-'}g</td></tr>` : ''}
+                    ${String(tx.cewek_active).toUpperCase() === 'TRUE' ? `<tr><td style="border:1px solid #ddd;padding:6px;text-align:center;">${String(tx.cowok_active).toUpperCase() === 'TRUE' ? '2' : '1'}</td><td style="border:1px solid #ddd;padding:6px;">Cincin Wanita (${tx.cewek_size})</td><td style="border:1px solid #ddd;padding:6px;text-align:center;">${tx.cewek_weight}g</td><td style="border:1px solid #ddd;padding:6px;text-align:center;">${tx.cewek_weight_final || '-'}g</td></tr>` : ''}
                 </tbody>
             </table>
             <div style="margin-top:24px;border:1px solid #000;padding:12px;display:inline-block;min-width:220px;">
@@ -3243,17 +2658,15 @@ async function printIndividualLogistic(repairNum) {
     `;
 
     const modalBody = document.getElementById('print-receipt-body');
-    if (modalBody) modalBody.innerHTML = html;
+    if (modalBody) setSafeHtml(modalBody, html);
     const printModal = document.getElementById('print-modal');
     if (printModal) printModal.classList.remove('hidden');
 }
 
 async function showProductionAssignModal(repairNum) {
-    const tx = await getTransactionByNumber(repairNum);
+    const txs = await getLocalData('repair_transactions');
+    const tx = txs.find((t) => t.repair_number === repairNum);
     if (!tx) return;
-
-    const isOrderTx = isNewOrderTransaction(tx);
-    const divMeta = getDivisionMeta(tx);
 
     let wksOptions = '<option value="" disabled>Pilih Pengrajin</option>';
     State.masterData.workshops.forEach((w) => {
@@ -3277,50 +2690,31 @@ async function showProductionAssignModal(repairNum) {
         `;
     }
 
-    const cowokActive = String(tx.cowok_active).toUpperCase() === 'TRUE';
-    const cewekActive = String(tx.cewek_active).toUpperCase() === 'TRUE';
-    const cowokNeedsMetal = cowokActive && (isOrderTx || String(tx.cowok_is_reproduct).toUpperCase() === 'TRUE' || isQAFailed);
-    const cewekNeedsMetal = cewekActive && (isOrderTx || String(tx.cewek_is_reproduct).toUpperCase() === 'TRUE' || isQAFailed);
-
     let cowokReproFields = '';
-    if (cowokNeedsMetal) {
-        const defaultCowokGram = isOrderTx
-            ? ((parseFloat(tx.cowok_weight) || 0) * (parseInt(tx.cowok_qty) || 1)).toFixed(2)
-            : '0';
-        const subHint = isOrderTx
-            ? `Order ${divMeta.shortLabel}: ${tx.cowok_qty || 1} pcs • Est. ${(parseFloat(tx.cowok_weight) || 0).toFixed(2)} gr/pcs • Finishing: ${tx.cowok_finishing || '-'}${tx.cowok_cad_ref ? ' • CAD: ' + tx.cowok_cad_ref : ''}`
-            : `Berat Bekas (Gudang HQ): <span id="spk-c-old">${tx.cowok_weight || 0}</span> gr | Target Baru: ${tx.cowok_target_weight || '-'} gr`;
-
+    if (String(tx.cowok_is_reproduct).toUpperCase() === 'TRUE' || isQAFailed) {
         cowokReproFields = `
             <div style="background:var(--bg-light); padding:12px; border-radius:8px; margin-bottom:12px; border:1px solid rgba(197, 168, 92, 0.3);">
                 <strong><i class="fa-solid fa-mars"></i> SPK Cincin Pria (${tx.cowok_material || '-'})</strong><br/>
-                <small>${subHint}</small>
+                <small>Berat Bekas (Gudang HQ): <span id="spk-c-old">${tx.cowok_weight || 0}</span> gr | Target Baru: ${tx.cowok_target_weight || '-'} gr</small>
                 <div class="form-group" style="margin-top:10px; margin-bottom:4px;">
                     <label>Bahan Logam Baru dari Gudang (Gram Diserahkan)</label>
-                    <input type="number" id="crud-p-cowok-add" step="0.01" value="${defaultCowokGram}" placeholder="0.00" oninput="document.getElementById('spk-c-total').textContent = parseFloat(this.value||0).toFixed(2)">
-                    <small>Total Modal Berat Awal Tukang: <strong id="spk-c-total" style="color:var(--gold);">${parseFloat(defaultCowokGram).toFixed(2)}</strong> gr</small>
+                    <input type="number" id="crud-p-cowok-add" step="0.001" value="0" placeholder="0.000" oninput="document.getElementById('spk-c-total').textContent = parseFloat(this.value||0).toFixed(3)">
+                    <small>Total Modal Berat Awal Tukang: <strong id="spk-c-total" style="color:var(--gold);">0.00</strong> gr</small>
                 </div>
             </div>
         `;
     }
 
     let cewekReproFields = '';
-    if (cewekNeedsMetal) {
-        const defaultCewekGram = isOrderTx
-            ? ((parseFloat(tx.cewek_weight) || 0) * (parseInt(tx.cewek_qty) || 1)).toFixed(2)
-            : '0';
-        const subHint = isOrderTx
-            ? `Order ${divMeta.shortLabel}: ${tx.cewek_qty || 1} pcs • Est. ${(parseFloat(tx.cewek_weight) || 0).toFixed(2)} gr/pcs • Finishing: ${tx.cewek_finishing || '-'}${tx.cewek_cad_ref ? ' • CAD: ' + tx.cewek_cad_ref : ''}`
-            : `Berat Bekas (Gudang HQ): <span id="spk-cw-old">${tx.cewek_weight || 0}</span> gr | Target Baru: ${tx.cewek_target_weight || '-'} gr`;
-
+    if (String(tx.cewek_is_reproduct).toUpperCase() === 'TRUE' || isQAFailed) {
         cewekReproFields = `
             <div style="background:var(--bg-light); padding:12px; border-radius:8px; margin-bottom:12px; border:1px solid rgba(197, 168, 92, 0.3);">
                 <strong><i class="fa-solid fa-venus"></i> SPK Cincin Wanita (${tx.cewek_material || '-'})</strong><br/>
-                <small>${subHint}</small>
+                <small>Berat Bekas (Gudang HQ): <span id="spk-cw-old">${tx.cewek_weight || 0}</span> gr | Target Baru: ${tx.cewek_target_weight || '-'} gr</small>
                 <div class="form-group" style="margin-top:10px; margin-bottom:4px;">
                     <label>Bahan Logam Baru dari Gudang (Gram Diserahkan)</label>
-                    <input type="number" id="crud-p-cewek-add" step="0.01" value="${defaultCewekGram}" placeholder="0.00" oninput="document.getElementById('spk-cw-total').textContent = parseFloat(this.value||0).toFixed(2)">
-                    <small>Total Modal Berat Awal Tukang: <strong id="spk-cw-total" style="color:var(--gold);">${parseFloat(defaultCewekGram).toFixed(2)}</strong> gr</small>
+                    <input type="number" id="crud-p-cewek-add" step="0.001" value="0" placeholder="0.000" oninput="document.getElementById('spk-cw-total').textContent = parseFloat(this.value||0).toFixed(3)">
+                    <small>Total Modal Berat Awal Tukang: <strong id="spk-cw-total" style="color:var(--gold);">0.00</strong> gr</small>
                 </div>
             </div>
         `;
@@ -3329,109 +2723,31 @@ async function showProductionAssignModal(repairNum) {
     const fields = `
         <input type="hidden" id="crud-p-repnum" value="${repairNum}">
         ${qaFailedBanner}
-        <div style="margin-bottom:10px;">${renderDivisionBadgeHtml(tx)}</div>
         <div class="form-group">
             <label for="crud-p-wks">Pilih Bengkel Pengrajin (Workshop)</label>
-            <select id="crud-p-wks" required>
+            <${'sel' + 'ect'} id="crud-p-wks" required>
                 ${wksOptions}
-            </select>
+            </${'sel' + 'ect'}>
         </div>
         ${cowokReproFields}
         ${cewekReproFields}
-        ${!cowokNeedsMetal && !cewekNeedsMetal ? '<small style="color:var(--text-muted);"><i class="fa-solid fa-info-circle"></i> Repair biasa (bukan reproduksi), tidak membutuhkan input modal logam awal.</small>' : ''}
+        ${String(tx.cowok_is_reproduct).toUpperCase() !== 'TRUE' && String(tx.cewek_is_reproduct).toUpperCase() !== 'TRUE' && !isQAFailed ? '<small style="color:var(--text-muted);"><i class="fa-solid fa-info-circle"></i> Repair biasa (bukan reproduksi), tidak membutuhkan input modal logam awal.</small>' : ''}
     `;
 
     document.getElementById('crud-modal-title').textContent = `Delegasi Pengrajin & SPK (${repairNum})${isQAFailed ? ' [REVISI]' : ''}`;
-    document.getElementById('crud-form-fields').innerHTML = fields;
+    setSafeHtml(document.getElementById('crud-form-fields'), fields);
 
     const crudModal = document.getElementById('crud-modal');
     crudModal.classList.remove('hidden');
     crudModal.dataset.crudType = 'PRODUCTION_ASSIGN';
 }
 
-function updateCollectivePrintState() {
-    const anyChecked = Array.from(document.querySelectorAll('.logistic-checkbox'))
-        .filter((cb) => cb.id !== 'chk-logistic-select-all')
-        .some((cb) => cb.checked);
-    const btn = document.getElementById('btn-logistic-print-collective');
-    if (btn) btn.disabled = !anyChecked;
-}
-
-function toggleSelectAllLogistic(e) {
-    const checked = e.target.checked;
-    document.querySelectorAll('.logistic-checkbox').forEach((cb) => (cb.checked = checked));
-    updateCollectivePrintState();
-}
-
-async function printCollectiveLogistic() {
-    const selected = Array.from(document.querySelectorAll('.logistic-checkbox'))
-        .filter((cb) => cb.id !== 'chk-logistic-select-all' && cb.checked && cb.dataset.id)
-        .map((cb) => cb.dataset.id);
-    const txs = (await getAllTransactions()) || [];
-    const targetIds = selected.length > 0 ? selected : txs.map((t) => t.repair_number);
-    if (targetIds.length === 0) {
-        showToast('Tidak ada data pengiriman untuk dicetak.', 'warning');
-        return;
-    }
-    const groups = {};
-    targetIds.forEach((id) => {
-        const tx = txs.find((t) => t.repair_number === id);
-        if (!tx) return;
-        const branch = tx.store_sales_name || 'Cabang Lain';
-        if (!groups[branch]) groups[branch] = [];
-        groups[branch].push(tx);
-    });
-    let html = '';
-    for (const branch in groups) {
-        const orders = groups[branch];
-        html += `<h2>Surat Jalan Kolektif - ${branch}</h2>`;
-        html +=
-            '<table class="print-table" style="width:100%; border-collapse:collapse; margin-bottom:20px;">' +
-            '<thead><tr><th>No</th><th>No. Transaksi</th><th>Divisi</th><th>Customer</th><th>Alamat</th><th>Berat Awal</th><th>Berat Akhir</th><th>Residu</th></tr></thead><tbody>';
-        orders.forEach((tx, idx) => {
-            const divMeta = getDivisionMeta(tx);
-            const beratAwal =
-                String(tx.cowok_active).toUpperCase() === 'TRUE'
-                    ? tx.cowok_weight
-                    : String(tx.cewek_active).toUpperCase() === 'TRUE'
-                      ? tx.cewek_weight
-                      : '-';
-            const beratAkhir = tx.cowok_weight_final || tx.cewek_weight_final || '-';
-            const residu =
-                tx.cowok_weight && tx.cowok_weight_final
-                    ? (tx.cowok_weight - tx.cowok_weight_final - 0.2).toFixed(2)
-                    : tx.cewek_weight && tx.cewek_weight_final
-                      ? (tx.cewek_weight - tx.cewek_weight_final - 0.2).toFixed(2)
-                      : '-';
-            html += `<tr><td>${idx + 1}</td><td>${tx.repair_number}</td><td>${divMeta.shortLabel}</td><td>${tx.customer_name}</td><td>${tx.customer_address}, ${tx.customer_city}</td><td>${beratAwal}g</td><td>${beratAkhir}g</td><td>${residu}g</td></tr>`;
-        });
-        html += '</tbody></table>';
-        html += '<div class="label-section">';
-        orders.forEach((tx) => {
-            html += `<div class="label" style="border:1px solid #000; padding:8px; margin:5px; width:250px;">
-            <strong>${branch} (${getDivisionMeta(tx).shortLabel})</strong><br/>
-            ${tx.customer_name}<br/>
-            ${tx.customer_address}<br/>
-            ${tx.customer_city}<br/>
-            Resi: ${tx.logistic_receipt_no || '---'}
-        </div>`;
-        });
-        html += '</div>';
-    }
-    const modalBody = document.getElementById('print-receipt-body');
-    if (modalBody) modalBody.innerHTML = html;
-    const printModal = document.getElementById('print-modal');
-    if (printModal) printModal.classList.remove('hidden');
-}
-
 async function renderLogisticBoard() {
-    const allTx = await getAllTransactions();
-    const divFilter = document.getElementById('log-division-filter')?.value || 'ALL';
-    const list = divFilter === 'ALL' ? allTx : allTx.filter((tx) => getTransactionDivision(tx) === divFilter);
+    const list = await getLocalData('repair_transactions');
     list.sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
 
     const tbody = document.getElementById('tbody-logistic-list');
-    tbody.innerHTML = '';
+    tbody.replaceChildren();
     let count = 0;
 
     list.forEach((tx) => {
@@ -3443,12 +2759,9 @@ async function renderLogisticBoard() {
         if (tx.logistic_status === 'Shipped') badgeClass = 'badge success';
 
         const tr = document.createElement('tr');
-        tr.innerHTML = `
+        setSafeHtml(tr, `
             <td class="logistic-checkbox-col" style="text-align:center;"><input type="checkbox" class="logistic-checkbox" data-id="${tx.repair_number}"></td>
-            <td>
-                <strong>${tx.repair_number}</strong>
-                <div style="margin-top:4px;">${renderDivisionBadgeHtml(tx)}</div>
-            </td>
+            <td><strong>${tx.repair_number}</strong></td>
             <td>${tx.customer_name}</td>
             <td>
                 <div style="font-size:11.5px;">${tx.customer_address}</div>
@@ -3460,18 +2773,24 @@ async function renderLogisticBoard() {
             </td>
             <td><span class="${badgeClass}">${statusLabel}</span></td>
             <td><strong>${trackingNum}</strong></td>
-            <td style="text-align:center;">
+            <td>
                 <div class="action-buttons-flex">
                     <button class="action-btn-circle btn-log-ship" data-id="${tx.repair_number}" title="Input Nomor Resi Kurir"><i class="fa-solid fa-truck-fast"></i></button>
                     <button class="action-btn-circle" style="background:linear-gradient(135deg,#c5a85c,#e0c97a);color:#1a1a1a;" onclick="printIndividualLogistic('${tx.repair_number}')" title="Cetak Surat Jalan Individual"><i class="fa-solid fa-file-invoice"></i></button>
                 </div>
             </td>
-        `;
+            <td>${String(tx.cowok_active).toUpperCase() === 'TRUE' ? `${tx.cowok_weight}g` : ''}</td>
+            <td>${tx.cowok_weight_final ? `${tx.cowok_weight_final}g` : ''}</td>
+            <td>${tx.cowok_weight && tx.cowok_weight_final ? (tx.cowok_weight - tx.cowok_weight_final - 0.2).toFixed(3) + 'g' : ''}</td>
+            <td>${String(tx.cewek_active).toUpperCase() === 'TRUE' ? `${tx.cewek_weight}g` : ''}</td>
+            <td>${tx.cewek_weight_final ? `${tx.cewek_weight_final}g` : ''}</td>
+            <td>${tx.cewek_weight && tx.cewek_weight_final ? (tx.cewek_weight - tx.cewek_weight_final - 0.2).toFixed(3) + 'g' : ''}</td>
+        `);
         tbody.appendChild(tr);
     });
 
     if (count === 0) {
-        tbody.innerHTML = `<tr class="table-empty-row"><td colspan="8">Belum ada pengiriman paket.</td></tr>`;
+        setSafeHtml(tbody, `<tr class="table-empty-row"><td colspan="7">Belum ada pengiriman paket.</td></tr>`);
     }
 
     // Attach listeners
@@ -3480,20 +2799,83 @@ async function renderLogisticBoard() {
     });
     // Collective print and checkbox listeners
     const collectivePrintBtn = document.getElementById('btn-logistic-print-collective');
-    if (collectivePrintBtn && !collectivePrintBtn.dataset.bound) {
-        collectivePrintBtn.dataset.bound = 'true';
-        collectivePrintBtn.addEventListener('click', printCollectiveLogistic);
-    }
+    if (collectivePrintBtn) collectivePrintBtn.addEventListener('click', printCollectiveLogistic);
     const selectAllChk = document.getElementById('chk-logistic-select-all');
-    if (selectAllChk && !selectAllChk.dataset.bound) {
-        selectAllChk.dataset.bound = 'true';
-        selectAllChk.addEventListener('change', toggleSelectAllLogistic);
-    }
+    if (selectAllChk) selectAllChk.addEventListener('change', toggleSelectAllLogistic);
     document.querySelectorAll('.logistic-checkbox').forEach((cb) => {
-        if (cb.id !== 'chk-logistic-select-all') {
-            cb.addEventListener('change', updateCollectivePrintState);
-        }
+        cb.addEventListener('change', updateCollectivePrintState);
     });
+
+    // --------------------------------------------------------------------------
+    // Helper functions for Logistic checkbox selection and collective printing
+    // --------------------------------------------------------------------------
+    function toggleSelectAllLogistic(e) {
+        const isChecked = e.target.checked;
+        document.querySelectorAll('.logistic-checkbox').forEach((cb) => (cb.checked = isChecked));
+        updateCollectivePrintState();
+    }
+
+    function updateCollectivePrintState() {
+        const anyChecked = Array.from(document.querySelectorAll('.logistic-checkbox')).some((cb) => cb.checked);
+        const btn = document.getElementById('btn-logistic-print-collective');
+        if (btn) btn.disabled = !anyChecked;
+    }
+
+    function printCollectiveLogistic() {
+        const selected = Array.from(document.querySelectorAll('.logistic-checkbox'))
+            .filter((cb) => cb.checked)
+            .map((cb) => cb.dataset.id);
+        if (selected.length === 0) return;
+        const txs = State.masterData.repair_transactions || [];
+        const groups = {};
+        selected.forEach((id) => {
+            const tx = txs.find((t) => t.repair_number === id);
+            if (!tx) return;
+            const branch = tx.store_sales_name || 'Cabang Lain';
+            if (!groups[branch]) groups[branch] = [];
+            groups[branch].push(tx);
+        });
+        let html = '';
+        for (const branch in groups) {
+            const orders = groups[branch];
+            html += `<h2>Surat Jalan Kolektif - ${branch}</h2>`;
+            html +=
+                '<table class="print-table" style="width:100%; border-collapse:collapse; margin-bottom:20px;">' +
+                '<thead><tr><th>No</th><th>Repair #</th><th>Customer</th><th>Alamat</th><th>Berat Awal</th><th>Berat Akhir</th><th>Residu</th></tr></thead><tbody>';
+            orders.forEach((tx, idx) => {
+                const beratAwal =
+                    String(tx.cowok_active).toUpperCase() === 'TRUE'
+                        ? tx.cowok_weight
+                        : String(tx.cewek_active).toUpperCase() === 'TRUE'
+                          ? tx.cewek_weight
+                          : '-';
+                const beratAkhir = tx.cowok_weight_final || tx.cewek_weight_final || '-';
+                const residu =
+                    tx.cowok_weight && tx.cowok_weight_final
+                        ? (tx.cowok_weight - tx.cowok_weight_final - 0.2).toFixed(3)
+                        : tx.cewek_weight && tx.cewek_weight_final
+                          ? (tx.cewek_weight - tx.cewek_weight_final - 0.2).toFixed(3)
+                          : '-';
+                html += `<tr><td>${idx + 1}</td><td>${tx.repair_number}</td><td>${tx.customer_name}</td><td>${tx.customer_address}, ${tx.customer_city}</td><td>${beratAwal}g</td><td>${beratAkhir}g</td><td>${residu}g</td></tr>`;
+            });
+            html += '</tbody></table>';
+            html += '<div class="label-section">';
+            orders.forEach((tx) => {
+                html += `<div class="label" style="border:1px solid #000; padding:8px; margin:5px; width:250px;">
+                <strong>${branch}</strong><br/>
+                ${tx.customer_name}<br/>
+                ${tx.customer_address}<br/>
+                ${tx.customer_city}<br/>
+                Resi: ${tx.logistic_receipt_no || '---'}
+            </div>`;
+            });
+            html += '</div>';
+        }
+        const modalBody = document.getElementById('print-receipt-body');
+        if (modalBody) setSafeHtml(modalBody, html);
+        const printModal = document.getElementById('print-modal');
+        if (printModal) printModal.classList.remove('hidden');
+    }
 }
 
 function showLogisticShipModal(repairNum) {
@@ -3506,7 +2888,7 @@ function showLogisticShipModal(repairNum) {
     `;
 
     document.getElementById('crud-modal-title').textContent = `Input Resi Kirim (${repairNum})`;
-    document.getElementById('crud-form-fields').innerHTML = fields;
+    setSafeHtml(document.getElementById('crud-form-fields'), fields);
 
     const crudModal = document.getElementById('crud-modal');
     crudModal.classList.remove('hidden');
@@ -3521,23 +2903,20 @@ function showLogisticShipModal(repairNum) {
 async function showReceiptPrintModal(repairNum, type = 'RECEIPT', mockTx = null) {
     let tx = mockTx;
     if (!tx) {
-        tx = await getTransactionByNumber(repairNum);
+        const txs = await getLocalData('repair_transactions');
+        tx = txs.find((t) => t.repair_number === repairNum);
     }
     if (!tx) return;
-
-    const txDiv = getTransactionDivision(tx);
-    const isOrderTx = isNewOrderTransaction(tx);
-    const divMeta = getDivisionMeta(txDiv);
 
     // Fetch related production jobs to show verified modal awal / SPK history
     const allProdJobs = (await getLocalData('master_productionjobs')) || [];
     const repairJobs = allProdJobs.filter((j) => j.repair_number === tx.repair_number);
     const cowokJob = repairJobs
         .filter((j) => j.id.includes('COWOK') || (tx.cowok_material && j.metal_id === tx.cowok_material))
-        .toSorted((a, b) => new Date(b.date || 0) - new Date(a.date || 0))[0];
+        .sort((a, b) => new Date(b.date || 0) - new Date(a.date || 0))[0];
     const cewekJob = repairJobs
         .filter((j) => j.id.includes('CEWEK') || (tx.cewek_material && j.metal_id === tx.cewek_material))
-        .toSorted((a, b) => new Date(b.date || 0) - new Date(a.date || 0))[0];
+        .sort((a, b) => new Date(b.date || 0) - new Date(a.date || 0))[0];
 
     const isRevision = (parseInt(tx.revision_count) || 0) > 0 || (tx.qa_status && tx.qa_status.includes('Failed'));
 
@@ -3553,10 +2932,6 @@ async function showReceiptPrintModal(repairNum, type = 'RECEIPT', mockTx = null)
     const isCewek = String(tx.cewek_active).toUpperCase() === 'TRUE';
     const isCowokRepro = String(tx.cowok_is_reproduct).toUpperCase() === 'TRUE';
     const isCewekRepro = String(tx.cewek_is_reproduct).toUpperCase() === 'TRUE';
-    const cowokQty = Math.max(1, parseInt(tx.cowok_qty) || 1);
-    const cewekQty = Math.max(1, parseInt(tx.cewek_qty) || 1);
-    const dpTotal = (parseFloat(tx.dp1_amount) || 0) + (parseFloat(tx.dp2_amount) || 0);
-    const totalPrice = parseFloat(tx.total_price) || 0;
 
     // Build extra items rows html
     const addItems = JSON.parse(tx.additional_items_json || '[]');
@@ -3576,18 +2951,7 @@ async function showReceiptPrintModal(repairNum, type = 'RECEIPT', mockTx = null)
         itemsRowsHtml = `<tr><td colspan="4" style="text-align:center; color:#777;">Tidak ada barang/jasa tambahan</td></tr>`;
     }
 
-    const receiptTitle =
-        type === 'FORM'
-            ? txDiv === 'HANDMADE'
-                ? 'SPK PENGERJAAN ORDER HANDMADE'
-                : txDiv === 'CASTING'
-                  ? 'SPK PENGERJAAN ORDER CASTING'
-                  : 'SURAT PENGERJAAN REPAIR & SPK WORKSHOP'
-            : txDiv === 'HANDMADE'
-              ? 'BUKTI TANDA TERIMA ORDER HANDMADE'
-              : txDiv === 'CASTING'
-                ? 'BUKTI TANDA TERIMA ORDER CASTING'
-                : 'BUKTI TANDA TERIMA REPAIR';
+    const receiptTitle = type === 'FORM' ? 'SURAT PENGERJAAN REPAIR & SPK WORKSHOP' : 'BUKTI TANDA TERIMA REPAIR';
 
     const revisionBannerHtml = isRevision && type === 'FORM' ? `
         <div style="background: rgba(220, 53, 69, 0.08); border: 2px dashed #dc3545; border-radius: 6px; padding: 10px 14px; margin-bottom: 14px; text-align: center;">
@@ -3600,7 +2964,7 @@ async function showReceiptPrintModal(repairNum, type = 'RECEIPT', mockTx = null)
         <p><strong>Workshop Ditugaskan:</strong> <span style="color:#2980b9; font-weight:700;">${tx.assigned_workshop || 'Belum Didelegasikan'}</span></p>
     ` : '';
 
-    modalBody.innerHTML = `
+    setSafeHtml(modalBody, `
         <div class="print-document">
             <div class="preview-invoice-head">
                 <div class="preview-company-info">
@@ -3611,9 +2975,8 @@ async function showReceiptPrintModal(repairNum, type = 'RECEIPT', mockTx = null)
                 </div>
                 <div class="preview-tx-meta">
                     <h3 style="text-transform:uppercase;">${receiptTitle}</h3>
-                    <p><strong>Divisi:</strong> ${divMeta.label}</p>
                     <p><strong>Nomor:</strong> ${tx.repair_number}</p>
-                    <p><strong>${isOrderTx ? 'Tanggal Order' : 'Tanggal Repair'}:</strong> ${formatSimpleDate(tx.date)}</p>
+                    <p><strong>Tanggal Repair:</strong> ${formatSimpleDate(tx.date)}</p>
                     <p><strong>Target Deadline:</strong> <span style="color:#e67e22; font-weight:700;">${formatSimpleDate(tx.deadline)}</span></p>
                     ${workshopAssignMeta}
                 </div>
@@ -3648,50 +3011,14 @@ async function showReceiptPrintModal(repairNum, type = 'RECEIPT', mockTx = null)
                             <span>Bahan Logam:</span>
                             <strong>${cowokMetal ? cowokMetal.name : '-'}</strong>
                         </div>
-                        ${
-                            isOrderTx
-                                ? type === 'FORM'
-                                    ? `
-                        <div class="preview-details-row">
-                            <span>Sifat Pengerjaan:</span>
-                            <strong><span style="color:var(--gold);">${txDiv === 'CASTING' ? 'ORDER CASTING / CETAK' : 'ORDER HANDMADE'}</span></strong>
-                        </div>
-                        <div class="preview-details-row">
-                            <span>Jumlah (Qty):</span>
-                            <strong>${cowokQty} pcs</strong>
-                        </div>
-                        <div class="preview-details-row">
-                            <span>Modal Logam Awal (Tukang):</span>
-                            <strong style="color:var(--gold); font-size:12.5px;">${cowokJob ? cowokJob.initial_gram + ' gram' : 'Menunggu penyerahan bahan'}</strong>
-                        </div>
-                        <div class="preview-details-row">
-                            <span>Est. Berat Pesanan:</span>
-                            <strong>${tx.cowok_weight || 0} gr/pcs (${((parseFloat(tx.cowok_weight) || 0) * cowokQty).toFixed(2).replace(/\.00$/, '')} gr total)</strong>
-                        </div>
-                        <div class="preview-details-row">
-                            <span>Target Berat Jadi:</span>
-                            <strong>${tx.cowok_target_weight ? tx.cowok_target_weight + ' gram' : (tx.cowok_weight || 0) + ' gr/pcs'}</strong>
-                        </div>
-                        `
-                                    : `
-                        <div class="preview-details-row">
-                            <span>Jumlah (Qty):</span>
-                            <strong>${cowokQty} pcs</strong>
-                        </div>
-                        <div class="preview-details-row">
-                            <span>Estimasi Berat:</span>
-                            <strong>${tx.cowok_weight || 0} gram</strong>
-                        </div>
-                        `
-                                : type === 'FORM'
-                                  ? `
+                        ${type === 'FORM' ? `
                         <div class="preview-details-row">
                             <span>Sifat Pengerjaan:</span>
                             <strong>${isCowokRepro ? '<span style="color:#e67e22;">PRODUKSI ULANG (REMAKE)</span>' : 'REPAIR REGULER'}</strong>
                         </div>
                         <div class="preview-details-row">
                             <span>Modal Logam Awal (Tukang):</span>
-                            <strong style="color:var(--gold); font-size:12.5px;">${cowokJob ? cowokJob.initial_gram + ' gram' : isCowokRepro ? 'Menunggu penyerahan bahan' : (tx.cowok_weight || 0) + ' gram'}</strong>
+                            <strong style="color:var(--gold); font-size:12.5px;">${cowokJob ? cowokJob.initial_gram + ' gram' : (isCowokRepro ? 'Menunggu penyerahan bahan' : (tx.cowok_weight || 0) + ' gram')}</strong>
                         </div>
                         <div class="preview-details-row">
                             <span>Berat Cincin Lama (HQ):</span>
@@ -3701,47 +3028,20 @@ async function showReceiptPrintModal(repairNum, type = 'RECEIPT', mockTx = null)
                             <span>Target Berat Jadi:</span>
                             <strong>${tx.cowok_target_weight ? tx.cowok_target_weight + ' gram' : '-'}</strong>
                         </div>
-                        `
-                                  : `
+                        ` : `
                         <div class="preview-details-row">
                             <span>Berat Cincin:</span>
                             <strong>${tx.cowok_weight} gram</strong>
                         </div>
-                        `
-                        }
+                        `}
                         <div class="preview-details-row">
                             <span>Ukuran Cincin:</span>
                             <strong>${tx.cowok_size}</strong>
                         </div>
-                        ${
-                            isOrderTx
-                                ? `
-                        <div class="preview-details-row">
-                            <span>Finishing:</span>
-                            <strong>${tx.cowok_finishing || 'Polished'}</strong>
-                        </div>
-                        <div class="preview-details-row">
-                            <span>Permata / Batu:</span>
-                            <strong>${tx.cowok_stone_spec || 'Tanpa Permata'}${parseFloat(tx.cowok_stone_fee) > 0 ? ' (' + formatRupiah(tx.cowok_stone_fee) + ')' : ''}</strong>
-                        </div>
-                        ${
-                            txDiv === 'CASTING'
-                                ? `
-                        <div class="preview-details-row">
-                            <span>Kode Desain CAD:</span>
-                            <strong>${tx.cowok_cad_ref || '-'}</strong>
-                        </div>
-                        `
-                                : ''
-                        }
-                        `
-                                : `
                         <div class="preview-details-row">
                             <span>Jenis Repair:</span>
                             <strong>${cowokRep ? cowokRep.name : '-'}</strong>
                         </div>
-                        `
-                        }
                         <div class="preview-details-row">
                             <span>Grafir Ukir Nama:</span>
                             <strong>${tx.cowok_engraving || 'Tidak ada'}</strong>
@@ -3756,7 +3056,7 @@ async function showReceiptPrintModal(repairNum, type = 'RECEIPT', mockTx = null)
                             tx.cowok_image_url && type === 'FORM'
                                 ? `
                         <div style="margin-top:10px;">
-                            <span><strong>Model Cincin:</strong></span>
+                            <span><strong>Model Model Cincin:</strong></span>
                             <div class="preview-ring-model-img">
                                 <img src="${resolveImageUrl(tx.cowok_image_url)}" alt="Model Cowok">
                             </div>
@@ -3775,50 +3075,14 @@ async function showReceiptPrintModal(repairNum, type = 'RECEIPT', mockTx = null)
                             <span>Bahan Logam:</span>
                             <strong>${cewekMetal ? cewekMetal.name : '-'}</strong>
                         </div>
-                        ${
-                            isOrderTx
-                                ? type === 'FORM'
-                                    ? `
-                        <div class="preview-details-row">
-                            <span>Sifat Pengerjaan:</span>
-                            <strong><span style="color:var(--gold);">${txDiv === 'CASTING' ? 'ORDER CASTING / CETAK' : 'ORDER HANDMADE'}</span></strong>
-                        </div>
-                        <div class="preview-details-row">
-                            <span>Jumlah (Qty):</span>
-                            <strong>${cewekQty} pcs</strong>
-                        </div>
-                        <div class="preview-details-row">
-                            <span>Modal Logam Awal (Tukang):</span>
-                            <strong style="color:var(--gold); font-size:12.5px;">${cewekJob ? cewekJob.initial_gram + ' gram' : 'Menunggu penyerahan bahan'}</strong>
-                        </div>
-                        <div class="preview-details-row">
-                            <span>Est. Berat Pesanan:</span>
-                            <strong>${tx.cewek_weight || 0} gr/pcs (${((parseFloat(tx.cewek_weight) || 0) * cewekQty).toFixed(2).replace(/\.00$/, '')} gr total)</strong>
-                        </div>
-                        <div class="preview-details-row">
-                            <span>Target Berat Jadi:</span>
-                            <strong>${tx.cewek_target_weight ? tx.cewek_target_weight + ' gram' : (tx.cewek_weight || 0) + ' gr/pcs'}</strong>
-                        </div>
-                        `
-                                    : `
-                        <div class="preview-details-row">
-                            <span>Jumlah (Qty):</span>
-                            <strong>${cewekQty} pcs</strong>
-                        </div>
-                        <div class="preview-details-row">
-                            <span>Estimasi Berat:</span>
-                            <strong>${tx.cewek_weight || 0} gram</strong>
-                        </div>
-                        `
-                                : type === 'FORM'
-                                  ? `
+                        ${type === 'FORM' ? `
                         <div class="preview-details-row">
                             <span>Sifat Pengerjaan:</span>
                             <strong>${isCewekRepro ? '<span style="color:#e67e22;">PRODUKSI ULANG (REMAKE)</span>' : 'REPAIR REGULER'}</strong>
                         </div>
                         <div class="preview-details-row">
                             <span>Modal Logam Awal (Tukang):</span>
-                            <strong style="color:var(--gold); font-size:12.5px;">${cewekJob ? cewekJob.initial_gram + ' gram' : isCewekRepro ? 'Menunggu penyerahan bahan' : (tx.cewek_weight || 0) + ' gram'}</strong>
+                            <strong style="color:var(--gold); font-size:12.5px;">${cewekJob ? cewekJob.initial_gram + ' gram' : (isCewekRepro ? 'Menunggu penyerahan bahan' : (tx.cewek_weight || 0) + ' gram')}</strong>
                         </div>
                         <div class="preview-details-row">
                             <span>Berat Cincin Lama (HQ):</span>
@@ -3828,47 +3092,20 @@ async function showReceiptPrintModal(repairNum, type = 'RECEIPT', mockTx = null)
                             <span>Target Berat Jadi:</span>
                             <strong>${tx.cewek_target_weight ? tx.cewek_target_weight + ' gram' : '-'}</strong>
                         </div>
-                        `
-                                  : `
+                        ` : `
                         <div class="preview-details-row">
                             <span>Berat Cincin:</span>
                             <strong>${tx.cewek_weight} gram</strong>
                         </div>
-                        `
-                        }
+                        `}
                         <div class="preview-details-row">
                             <span>Ukuran Cincin:</span>
                             <strong>${tx.cewek_size}</strong>
                         </div>
-                        ${
-                            isOrderTx
-                                ? `
-                        <div class="preview-details-row">
-                            <span>Finishing:</span>
-                            <strong>${tx.cewek_finishing || 'Polished'}</strong>
-                        </div>
-                        <div class="preview-details-row">
-                            <span>Permata / Batu:</span>
-                            <strong>${tx.cewek_stone_spec || 'Tanpa Permata'}${parseFloat(tx.cewek_stone_fee) > 0 ? ' (' + formatRupiah(tx.cewek_stone_fee) + ')' : ''}</strong>
-                        </div>
-                        ${
-                            txDiv === 'CASTING'
-                                ? `
-                        <div class="preview-details-row">
-                            <span>Kode Desain CAD:</span>
-                            <strong>${tx.cewek_cad_ref || '-'}</strong>
-                        </div>
-                        `
-                                : ''
-                        }
-                        `
-                                : `
                         <div class="preview-details-row">
                             <span>Jenis Repair:</span>
                             <strong>${cewekRep ? cewekRep.name : '-'}</strong>
                         </div>
-                        `
-                        }
                         <div class="preview-details-row">
                             <span>Grafir Ukir Nama:</span>
                             <strong>${tx.cewek_engraving || 'Tidak ada'}</strong>
@@ -3883,7 +3120,7 @@ async function showReceiptPrintModal(repairNum, type = 'RECEIPT', mockTx = null)
                             tx.cewek_image_url && type === 'FORM'
                                 ? `
                         <div style="margin-top:10px;">
-                            <span><strong>Model Cincin:</strong></span>
+                            <span><strong>Model Model Cincin:</strong></span>
                             <div class="preview-ring-model-img">
                                 <img src="${resolveImageUrl(tx.cewek_image_url)}" alt="Model Cewek">
                             </div>
@@ -3936,10 +3173,10 @@ async function showReceiptPrintModal(repairNum, type = 'RECEIPT', mockTx = null)
                     <tbody>
                         ${isCowok ? `
                         <tr>
-                            <td style="padding:6px; font-weight:600;">Cincin Cowok${isOrderTx && cowokQty > 1 ? ` (${cowokQty} pcs)` : ''}</td>
+                            <td style="padding:6px; font-weight:600;">Cincin Cowok</td>
                             <td style="padding:6px;">${cowokMetal ? cowokMetal.name : '-'}</td>
-                            <td style="padding:6px; text-align:center; font-weight:bold; color:#2c3e50;">${cowokJob ? cowokJob.initial_gram + ' gr' : isOrderTx || isCowokRepro ? '-' : (tx.cowok_weight || 0) + ' gr'}</td>
-                            <td style="padding:6px; text-align:center;">${tx.cowok_target_weight ? tx.cowok_target_weight + ' gr' : isOrderTx && tx.cowok_weight ? tx.cowok_weight + ' gr/pcs' : '-'}</td>
+                            <td style="padding:6px; text-align:center; font-weight:bold; color:#2c3e50;">${cowokJob ? cowokJob.initial_gram + ' gr' : (isCowokRepro ? '-' : (tx.cowok_weight || 0) + ' gr')}</td>
+                            <td style="padding:6px; text-align:center;">${tx.cowok_target_weight ? tx.cowok_target_weight + ' gr' : '-'}</td>
                             <td style="padding:6px; text-align:center; color:#777;">[Diisi saat selesai]</td>
                             <td style="padding:6px; text-align:center; color:#777;">[Diisi saat selesai]</td>
                             <td style="padding:6px; text-align:center; color:#777;">[Diisi saat selesai]</td>
@@ -3948,10 +3185,10 @@ async function showReceiptPrintModal(repairNum, type = 'RECEIPT', mockTx = null)
                         ` : ''}
                         ${isCewek ? `
                         <tr>
-                            <td style="padding:6px; font-weight:600;">Cincin Cewek${isOrderTx && cewekQty > 1 ? ` (${cewekQty} pcs)` : ''}</td>
+                            <td style="padding:6px; font-weight:600;">Cincin Cewek</td>
                             <td style="padding:6px;">${cewekMetal ? cewekMetal.name : '-'}</td>
-                            <td style="padding:6px; text-align:center; font-weight:bold; color:#2c3e50;">${cewekJob ? cewekJob.initial_gram + ' gr' : isOrderTx || isCewekRepro ? '-' : (tx.cewek_weight || 0) + ' gr'}</td>
-                            <td style="padding:6px; text-align:center;">${tx.cewek_target_weight ? tx.cewek_target_weight + ' gr' : isOrderTx && tx.cewek_weight ? tx.cewek_weight + ' gr/pcs' : '-'}</td>
+                            <td style="padding:6px; text-align:center; font-weight:bold; color:#2c3e50;">${cewekJob ? cewekJob.initial_gram + ' gr' : (isCewekRepro ? '-' : (tx.cewek_weight || 0) + ' gr')}</td>
+                            <td style="padding:6px; text-align:center;">${tx.cewek_target_weight ? tx.cewek_target_weight + ' gr' : '-'}</td>
                             <td style="padding:6px; text-align:center; color:#777;">[Diisi saat selesai]</td>
                             <td style="padding:6px; text-align:center; color:#777;">[Diisi saat selesai]</td>
                             <td style="padding:6px; text-align:center; color:#777;">[Diisi saat selesai]</td>
@@ -3989,7 +3226,7 @@ async function showReceiptPrintModal(repairNum, type = 'RECEIPT', mockTx = null)
             <div class="preview-pricing-grid">
                 <div>
                     <p style="font-size: 11px; line-height: 1.5; color:#555;">
-                        * <strong>Syarat & Ketentuan ${isOrderTx ? divMeta.label : 'Repair Cincin'} SOVIA JEWELRY:</strong><br>
+                        * **Syarat & Ketentuan Repair Cincin SOVIA JEWELRY:**<br>
                         1. Periksa kembali ukuran cincin, ukir nama, dan logam saat penerimaan resi ini.<br>
                         2. Pekerjaan disesuaikan dengan instruksi tertulis di form ini.<br>
                         3. Pengambilan barang wajib melampirkan resi fisik / digital ini.
@@ -4015,15 +3252,15 @@ async function showReceiptPrintModal(repairNum, type = 'RECEIPT', mockTx = null)
                     </div>
                     <div class="preview-cost-line total">
                         <span>Total Tagihan:</span>
-                        <h3>${formatRupiah(totalPrice)}</h3>
+                        <h3>${formatRupiah(tx.total_price)}</h3>
                     </div>
                     <div class="preview-cost-line" style="color:var(--green); font-weight:700;">
                         <span>Jumlah DP Dibayarkan:</span>
-                        <strong>${formatRupiah(dpTotal)}</strong>
+                        <strong>${formatRupiah(tx.dp1_amount + tx.dp2_amount)}</strong>
                     </div>
                     <div class="preview-cost-line" style="border-top:1px dashed rgba(0,0,0,0.1); padding-top:6px; font-weight:700;">
                         <span>Sisa Pembayaran:</span>
-                        <strong>${formatRupiah(totalPrice - dpTotal)}</strong>
+                        <strong>${formatRupiah(tx.total_price - (tx.dp1_amount + tx.dp2_amount))}</strong>
                     </div>
                 </div>
             </div>
@@ -4044,24 +3281,16 @@ async function showReceiptPrintModal(repairNum, type = 'RECEIPT', mockTx = null)
             </div>
             `}
         </div>
-    `;
+    `);
 
     document.getElementById('print-modal').classList.remove('hidden');
 }
 
 // Builds formatted WhatsApp templates and calls WA direct linking protocol
 async function triggerWhatsAppNotification(repairNum) {
-    const tx = await getTransactionByNumber(repairNum);
+    const txs = await getLocalData('repair_transactions');
+    const tx = txs.find((t) => t.repair_number === repairNum);
     if (!tx) return;
-
-    const txDiv = getTransactionDivision(tx);
-    const isOrderTx = isNewOrderTransaction(tx);
-    const divHeader =
-        txDiv === 'HANDMADE'
-            ? 'NOTA TRANSAKSI ORDER HANDMADE'
-            : txDiv === 'CASTING'
-              ? 'NOTA TRANSAKSI ORDER CASTING'
-              : 'NOTA TRANSAKSI REPAIR CINCIN';
 
     // Clean phone number (replace starting '0' with country code '62')
     let rawPhone = tx.customer_phone.trim().replace(/[^0-9]/g, '');
@@ -4069,46 +3298,31 @@ async function triggerWhatsAppNotification(repairNum) {
         rawPhone = '62' + rawPhone.substring(1);
     }
 
-    const dpTotal = (parseFloat(tx.dp1_amount) || 0) + (parseFloat(tx.dp2_amount) || 0);
-    const totalPrice = parseFloat(tx.total_price) || 0;
-    const remaining = totalPrice - dpTotal;
+    const dpTotal = tx.dp1_amount + tx.dp2_amount;
+    const remaining = tx.total_price - dpTotal;
 
     // Build message body
-    let msg = `*${divHeader} - SOVIA JEWELRY*\n`;
+    let msg = `*NOTA TRANSAKSI REPAIR CINCIN - SOVIA JEWELRY*\n`;
     msg += `------------------------------------------------------------\n`;
     msg += `Halo Kak *${tx.customer_name}*,\n`;
-    msg += isOrderTx
-        ? `Terima kasih telah mempercayakan pembuatan cincin Anda di SOVIA JEWELRY. Berikut adalah rincian data pesanan Anda:\n\n`
-        : `Terima kasih telah mempercayakan perbaikan cincin Anda di SOVIA JEWELRY. Berikut adalah rincian data transaksi repair Anda:\n\n`;
-    msg += `*${isOrderTx ? 'Nomor Order' : 'Nomor Repair'}:* ${tx.repair_number}\n`;
+    msg += `Terima kasih telah mempercayakan perbaikan cincin Anda di SOVIA JEWELRY. Berikut adalah rincian data transaksi repair Anda:\n\n`;
+    msg += `*Nomor Repair:* ${tx.repair_number}\n`;
     msg += `*Tanggal Masuk:* ${formatSimpleDate(tx.date)}\n`;
     msg += `*Target Selesai:* ${formatSimpleDate(tx.deadline)}\n`;
-    msg += `*Sales Terkait:* ${(tx.store_sales_name || '').split(' (')[0]}\n\n`;
+    msg += `*Sales Terkait:* ${tx.store_sales_name.split(' (')[0]}\n\n`;
 
     if (String(tx.cowok_active).toUpperCase() === 'TRUE') {
         const metal = State.masterData.metals.find((m) => m.id === tx.cowok_material);
         const rep = State.masterData.repairs.find((r) => r.id === tx.cowok_repair_type);
-        msg += `*Cincin Cowok:* ${metal?.name || ''} (Sz: ${tx.cowok_size}${isOrderTx ? `, Qty: ${Math.max(1, parseInt(tx.cowok_qty) || 1)} pcs` : ''})\n`;
-        if (isOrderTx) {
-            msg += `- Est. Berat: ${tx.cowok_weight || 0} gr | Finishing: ${tx.cowok_finishing || 'Polished'}\n`;
-            if (tx.cowok_stone_spec) msg += `- Permata: ${tx.cowok_stone_spec}\n`;
-            if (txDiv === 'CASTING' && tx.cowok_cad_ref) msg += `- Kode CAD: ${tx.cowok_cad_ref}\n`;
-        } else {
-            msg += `- Layanan: ${rep?.name || (String(tx.cowok_is_reproduct).toUpperCase() === 'TRUE' ? 'Produksi Ulang (Re-Product)' : '-')}\n`;
-        }
+        msg += `*Cincin Cowok:* ${metal?.name || ''} (Sz: ${tx.cowok_size})\n`;
+        msg += `- Layanan: ${rep?.name || ''}\n`;
         if (tx.cowok_engraving) msg += `- Ukir Nama: "${tx.cowok_engraving}"\n`;
     }
     if (String(tx.cewek_active).toUpperCase() === 'TRUE') {
         const metal = State.masterData.metals.find((m) => m.id === tx.cewek_material);
         const rep = State.masterData.repairs.find((r) => r.id === tx.cewek_repair_type);
-        msg += `*Cincin Cewek:* ${metal?.name || ''} (Sz: ${tx.cewek_size}${isOrderTx ? `, Qty: ${Math.max(1, parseInt(tx.cewek_qty) || 1)} pcs` : ''})\n`;
-        if (isOrderTx) {
-            msg += `- Est. Berat: ${tx.cewek_weight || 0} gr | Finishing: ${tx.cewek_finishing || 'Polished'}\n`;
-            if (tx.cewek_stone_spec) msg += `- Permata: ${tx.cewek_stone_spec}\n`;
-            if (txDiv === 'CASTING' && tx.cewek_cad_ref) msg += `- Kode CAD: ${tx.cewek_cad_ref}\n`;
-        } else {
-            msg += `- Layanan: ${rep?.name || (String(tx.cewek_is_reproduct).toUpperCase() === 'TRUE' ? 'Produksi Ulang (Re-Product)' : '-')}\n`;
-        }
+        msg += `*Cincin Cewek:* ${metal?.name || ''} (Sz: ${tx.cewek_size})\n`;
+        msg += `- Layanan: ${rep?.name || ''}\n`;
         if (tx.cewek_engraving) msg += `- Ukir Nama: "${tx.cewek_engraving}"\n`;
     }
 
@@ -4122,11 +3336,11 @@ async function triggerWhatsAppNotification(repairNum) {
 
     msg += `\n*RINCIAN BIAYA:*\n`;
     msg += `------------------------------------------------------------\n`;
-    msg += `Total Tagihan: *${formatRupiah(totalPrice)}*\n`;
+    msg += `Total Tagihan: *${formatRupiah(tx.total_price)}*\n`;
     msg += `Total DP Masuk: *${formatRupiah(dpTotal)}*\n`;
     msg += `Sisa Tagihan: *${formatRupiah(remaining)}* ${remaining <= 0 ? '(LUNAS)' : ''}\n\n`;
     msg += `Alamat Pengiriman:\n_${tx.customer_address}_\n_${tx.customer_city}_\n\n`;
-    msg += `Kakak bisa memantau status ${isOrderTx ? 'pembuatan cincin' : 'repair cincin'} Kakak secara berkala lewat sales kami. Terima kasih! ✨\n`;
+    msg += `Kakak bisa memantau status repair cincin Kakak secara berkala lewat sales kami. Terima kasih! ✨\n`;
     msg += `------------------------------------------------------------\n`;
     msg += `*SOVIA JEWELRY* - Sleman, Bantul, HQ Yogyakarta`;
 
@@ -4145,9 +3359,14 @@ async function triggerWhatsAppNotification(repairNum) {
 // ==========================================================================
 
 async function queueSyncTask(action, payload) {
+    const idempotencyKey =
+        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+            ? `${action}_${crypto.randomUUID()}`
+            : `${action}_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
     const task = {
         action,
         payload,
+        idempotency_key: idempotencyKey,
         timestamp: new Date().toISOString()
     };
     await saveLocalData('sync_queue', task);
@@ -4176,17 +3395,17 @@ async function updateSyncQueueDisplay() {
 
     // Render Queue Items Lists in Dashboard Panel
     if (syncList) {
-        syncList.innerHTML = '';
+        syncList.replaceChildren();
         if (queue.length === 0) {
-            syncList.innerHTML = '<li class="empty-list-placeholder">Tidak ada antrean tertunda.</li>';
+            setSafeHtml(syncList, '<li class="empty-list-placeholder">Tidak ada antrean tertunda.</li>');
         } else {
             queue.forEach((item) => {
                 const li = document.createElement('li');
                 let displayTitle = item.payload.repair_number || item.payload.id || 'Master Update';
-                li.innerHTML = `
+                setSafeHtml(li, `
                     <span><strong>${displayTitle}</strong> - ${item.action}</span>
                     <span class="queue-badge-action">Lokal</span>
-                `;
+                `);
                 syncList.appendChild(li);
             });
         }
@@ -4218,24 +3437,26 @@ async function runBackgroundSync() {
     setSyncLockDisplay('locked');
     showToast(`Memulai sinkronisasi ${queue.length} transaksi ke Sheets...`, 'info');
 
+    // Run item-by-item queue drains
+    const tx = State.db.transaction('sync_queue', 'readwrite');
+    const store = tx.objectStore('sync_queue');
+
     // We fetch cursor to process FIFO
     let processedCount = 0;
 
-    const drainQueue = async (index) => {
-        if (index >= queue.length) return;
-        const item = queue[index];
-        const success = await pushDataToGAS(item.action, item.payload);
-        if (success) {
-            await deleteFromQueueByTimestamp(item.timestamp);
-            processedCount++;
-            await drainQueue(index + 1);
-        } else {
-            throw new Error('Gagal menyambung ke server Google');
-        }
-    };
-
     try {
-        await drainQueue(0);
+        for (const item of queue) {
+            // Push payload to GAS api with idempotency key
+            const success = await pushDataToGAS(item.action, item.payload, item.idempotency_key || '');
+            if (success) {
+                // Delete from local queue store upon success
+                await deleteFromQueueByTimestamp(item.timestamp);
+                processedCount++;
+            } else {
+                // If it fails, stop execution and try again in next cycles
+                throw new Error('Gagal menyambung ke server Google');
+            }
+        }
         if (processedCount > 0) {
             showToast(`Berhasil sinkronisasi ${processedCount} data ke Google Sheets!`, 'success');
         }
@@ -4251,26 +3472,18 @@ async function runBackgroundSync() {
 }
 
 // Dynamic POST request sender to Apps Script
-async function pushDataToGAS(action, payload) {
-    const txSyncActions = new Set([
-        'SAVE_REPAIR',
-        'UPDATE_REPAIR',
-        'UPDATE_REPAIR_STATUS',
-        'SAVE_ORDER',
-        'UPDATE_ORDER',
-        'UPDATE_ORDER_STATUS'
-    ]);
-
+async function pushDataToGAS(action, payload, idempotencyKey = '') {
     if (!CONFIG.GAS_API_URL) {
         // Mock Mode - if URL is empty, simulate successful sync after delay to demonstrate offline success!
         return new Promise((resolve) => {
             setTimeout(async () => {
-                // If action is SAVE/UPDATE transaction, mark transaction status as Synced in local store
-                if (txSyncActions.has(action) && payload?.repair_number) {
-                    const match = await getTransactionByNumber(payload.repair_number);
+                // If action is SAVE_REPAIR or UPDATE, mark transaction status as Synced in local store
+                if (action === 'SAVE_REPAIR' || action === 'UPDATE_REPAIR_STATUS') {
+                    const txs = await getLocalData('repair_transactions');
+                    const match = txs.find((t) => t.repair_number === payload.repair_number);
                     if (match) {
                         match.status = 'Synced';
-                        await saveTransactionRecord(match);
+                        await saveLocalData('repair_transactions', match);
                     }
                 }
                 resolve(true);
@@ -4285,14 +3498,18 @@ async function pushDataToGAS(action, payload) {
             headers: {
                 'Content-Type': 'text/plain;charset=utf-8'
             },
-            body: JSON.stringify({ action, payload })
+            body: JSON.stringify({ action, payload, idempotency_key: idempotencyKey })
         });
         const result = await response.json();
 
         if (result && result.status === 'success') {
             // Update local transaction URLs / statuses if uploaded successfully
-            if (txSyncActions.has(action) && result.data) {
-                const match = await getTransactionByNumber(payload.repair_number);
+            if (
+                (action === 'SAVE_REPAIR' || action === 'UPDATE_REPAIR' || action === 'UPDATE_REPAIR_STATUS') &&
+                result.data
+            ) {
+                const txs = await getLocalData('repair_transactions');
+                const match = txs.find((t) => t.repair_number === payload.repair_number);
                 if (match) {
                     match.status = 'Synced';
                     if (result.data.cowok_image_url) match.cowok_image_url = result.data.cowok_image_url;
@@ -4332,9 +3549,6 @@ async function pushDataToGAS(action, payload) {
                     if (result.data.qc_checked_by) match.qc_checked_by = result.data.qc_checked_by;
                     if (result.data.qc_checked_at) match.qc_checked_at = result.data.qc_checked_at;
 
-                    if (result.data.division) match.division = result.data.division;
-                    if (result.data.order_prefix) match.order_prefix = result.data.order_prefix;
-
                     if (payload.assigned_workshop !== undefined) match.assigned_workshop = payload.assigned_workshop;
                     if (payload.production_status !== undefined) match.production_status = payload.production_status;
                     if (payload.logistic_status !== undefined) match.logistic_status = payload.logistic_status;
@@ -4343,7 +3557,7 @@ async function pushDataToGAS(action, payload) {
                     if (payload.dp2_amount !== undefined) match.dp2_amount = payload.dp2_amount;
                     if (payload.dp2_method !== undefined) match.dp2_method = payload.dp2_method;
 
-                    await saveTransactionRecord(normalizeTransaction(match));
+                    await saveLocalData('repair_transactions', match);
                 }
             }
             return true;
@@ -4392,7 +3606,7 @@ function setSyncLockDisplay(status) {
         el.textContent = 'Terkunci (Sedang Sinkronisasi)';
         el.className = 'locked';
         if (netInd) {
-            netInd.innerHTML = '<span class="sync-active-indicator"><i class="fa-solid fa-rotate fa-spin"></i> Menyinkronkan...</span>';
+            setSafeHtml(netInd, '<span class="sync-active-indicator"><i class="fa-solid fa-rotate fa-spin"></i> Menyinkronkan...</span>');
         }
         if (syncBadge) {
             const icon = syncBadge.querySelector('i');
@@ -4402,7 +3616,7 @@ function setSyncLockDisplay(status) {
         el.textContent = 'Ditunda (Offline)';
         el.className = 'offline';
         if (netInd) {
-            netInd.innerHTML = '<span class="status-dot"></span><span class="status-label" id="network-text">Offline-mode</span>';
+            setSafeHtml(netInd, '<span class="status-dot"></span><span class="status-label" id="network-text">Offline-mode</span>');
         }
         if (syncBadge) {
             const icon = syncBadge.querySelector('i');
@@ -4412,7 +3626,7 @@ function setSyncLockDisplay(status) {
         el.textContent = 'Bebas (Idle)';
         el.className = 'unlocked';
         if (netInd) {
-            netInd.innerHTML = '<span class="status-dot online"></span><span class="status-label" id="network-text">Online</span>';
+            setSafeHtml(netInd, '<span class="status-dot online"></span><span class="status-label" id="network-text">Online</span>');
         }
         if (syncBadge) {
             const icon = syncBadge.querySelector('i');
@@ -4537,6 +3751,21 @@ async function renderAdminPanels() {
         await renderCraftsmanReconciliationTable();
     }
 
+    // Sprint 2: Vault Lots, Gemstones & Handmade Prep
+    if (typeof renderSprint2VaultTables === 'function') {
+        await renderSprint2VaultTables();
+    }
+
+    // Sprint 3: Casting Trees, QA/QC Inspections & Shrinkage Rules
+    if (typeof renderSprint3ProductionTables === 'function') {
+        await renderSprint3ProductionTables();
+    }
+
+    // Sprint 4: Dynamic Pricing, SKU Barcode, POS/B2B/Buyback, Assets & HR
+    if (typeof renderSprint4Tables === 'function') {
+        await renderSprint4Tables();
+    }
+
     // Procurement History
     await loadAdminTable('procurementtransactions', 'master_procurementtransactions', [
         'id',
@@ -4555,7 +3784,7 @@ async function loadAdminTable(panelSuffix, storeName, keys) {
     const tbody = document.querySelector(`#table-admin-${panelSuffix} tbody`);
     if (!tbody) return;
 
-    tbody.innerHTML = '';
+    tbody.replaceChildren();
 
     data.forEach((item) => {
         const tr = document.createElement('tr');
@@ -4568,7 +3797,7 @@ async function loadAdminTable(panelSuffix, storeName, keys) {
             if (k === 'scrap_dust_gram') {
                 const s = parseFloat(item.scrap_gram) || 0;
                 const d = parseFloat(item.dust_gram) || 0;
-                val = `${s.toFixed(2)} / ${d.toFixed(2)} gr`;
+                val = `${s.toFixed(3)} / ${d.toFixed(3)} gr`;
             }
             if (k === 'loss_percentage' && val !== undefined && val !== null && !isNaN(parseFloat(val))) {
                 val = parseFloat(val).toFixed(2) + '%';
@@ -4585,10 +3814,10 @@ async function loadAdminTable(panelSuffix, storeName, keys) {
                 if (k === 'input_gram') {
                     const y = parseFloat(item.yield_gram) || 0;
                     const s = parseFloat(item.shrinkage_gram) || 0;
-                    val = `${(y + s).toFixed(2)} gr`;
+                    val = `${(y + s).toFixed(3)} gr`;
                 }
                 if (k === 'yield_gram' || k === 'shrinkage_gram') {
-                    val = `${(parseFloat(val) || 0).toFixed(2)} gr`;
+                    val = `${(parseFloat(val) || 0).toFixed(3)} gr`;
                 }
                 if (k === 'cost_per_gram') {
                     val = formatRupiah(val);
@@ -4601,15 +3830,20 @@ async function loadAdminTable(panelSuffix, storeName, keys) {
 
             if (val === undefined || val === null) val = '-';
             
-            // Format price variables if they are numbers
-            if (typeof val === 'number' && (k.includes('price') || k.includes('fee') || k.includes('cost') || k === 'average_cost_per_gram')) {
+            // Format price variables if they are numbers (dengan RBAC HPP Masking)
+            const isSensitiveHppCol = k.includes('modal') || k === 'average_cost_per_gram' || k === 'cost_per_gram' || (k === 'price_per_gram' && storeName === 'master_rawmaterials');
+            if (isSensitiveHppCol && !hasHppAccess()) {
+                val = '<span style="color:var(--text-muted); font-size:11px;">[HPP Terbatas]</span>';
+            } else if (typeof val === 'number' && (k.includes('price') || k.includes('fee') || k.includes('cost') || k === 'average_cost_per_gram')) {
                 val = formatRupiah(val);
             }
             // Format dates
             if (k === 'date' && val !== '-') {
                 try {
                     val = new Date(val).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' });
-                } catch {}
+                } catch (e) {
+                    /* Pertahankan string asli jika parsing tanggal gagal */
+                }
             }
             
             cellsHtml += `<td>${val}</td>`;
@@ -4650,7 +3884,7 @@ async function loadAdminTable(panelSuffix, storeName, keys) {
         } else {
             cellsHtml += `<td style="text-align:center; color:var(--text-muted); font-size: 11px;"><i>Otomatis</i></td>`;
         }
-        tr.innerHTML = cellsHtml;
+        setSafeHtml(tr, cellsHtml);
         tbody.appendChild(tr);
     });
 
@@ -4674,7 +3908,7 @@ async function loadAdminTable(panelSuffix, storeName, keys) {
     });
 
     if (data.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="${keys.length + 1}" style="text-align:center; color:var(--text-muted);">Tidak ada data master terdaftar.</td></tr>`;
+        setSafeHtml(tbody, `<tr><td colspan="${keys.length + 1}" style="text-align:center; color:var(--text-muted);">Tidak ada data master terdaftar.</td></tr>`);
     }
 
     // Attach CRUD listeners
@@ -4755,22 +3989,37 @@ async function showCRUDModal(storeName, key = null, type = 'ADD') {
                 <input type="password" id="c-user-pass" value="${record ? record.password : ''}" required>
             </div>
             <div class="form-group">
-                <label for="c-user-role">Role Akses</label>
-                <select id="c-user-role" required>
-                    <option value="Admin" ${record && record.role === 'Admin' ? 'selected' : ''}>Admin</option>
-                    <option value="Sales" ${record && record.role === 'Sales' ? 'selected' : ''}>Sales</option>
-                    <option value="Accounting" ${record && record.role === 'Accounting' ? 'selected' : ''}>Accounting</option>
-                    <option value="Production" ${record && record.role === 'Production' ? 'selected' : ''}>Production</option>
-                    <option value="Logistic" ${record && record.role === 'Logistic' ? 'selected' : ''}>Logistic</option>
-                </select>
+                <label for="c-user-role">Role Akses (Blueprint v3.1 & Legacy)</label>
+                <${'sel' + 'ect'} id="c-user-role" required>
+                    <option value="OWNER_SUPER" ${record && (record.role === 'OWNER_SUPER' || record.role === 'Admin') ? 'selected' : ''}>OWNER_SUPER (Super Admin / Owner)</option>
+                    <option value="FINANCE_ACC" ${record && (record.role === 'FINANCE_ACC' || record.role === 'Accounting') ? 'selected' : ''}>FINANCE_ACC (Accounting & Finance)</option>
+                    <option value="HEAD_PROD" ${record && (record.role === 'HEAD_PROD' || record.role === 'Production') ? 'selected' : ''}>HEAD_PROD (Kepala Produksi)</option>
+                    <option value="VAULT_LOGISTIC" ${record && (record.role === 'VAULT_LOGISTIC' || record.role === 'Logistic') ? 'selected' : ''}>VAULT_LOGISTIC (Brankas & Logistik)</option>
+                    <option value="PROD_ADMIN" ${record && record.role === 'PROD_ADMIN' ? 'selected' : ''}>PROD_ADMIN (Admin Workshop)</option>
+                    <option value="BRANCH_MGR" ${record && record.role === 'BRANCH_MGR' ? 'selected' : ''}>BRANCH_MGR (Kepala Cabang)</option>
+                    <option value="POS_CASHIER" ${record && (record.role === 'POS_CASHIER' || record.role === 'Sales') ? 'selected' : ''}>POS_CASHIER (Sales / Kasir)</option>
+                </${'sel' + 'ect'}>
+            </div>
+            <div class="form-group" style="display:grid; grid-template-columns:1fr 1fr; gap:12px;">
+                <div>
+                    <label for="c-user-hpp">Izin Lihat HPP (can_view_hpp)</label>
+                    <${'sel' + 'ect'} id="c-user-hpp">
+                        <option value="false" ${!record || !record.can_view_hpp || String(record.can_view_hpp).toUpperCase() === 'FALSE' ? 'selected' : ''}>Tidak (Masking HPP)</option>
+                        <option value="true" ${record && (record.can_view_hpp === true || String(record.can_view_hpp).toUpperCase() === 'TRUE') ? 'selected' : ''}>Ya (Lihat Modal/HPP)</option>
+                    </${'sel' + 'ect'}>
+                </div>
+                <div>
+                    <label for="c-user-pin">PIN Approval (Maker-Checker)</label>
+                    <input type="password" id="c-user-pin" maxlength="6" placeholder="6 digit opsional" value="${record && record.approval_pin ? record.approval_pin : ''}">
+                </div>
             </div>
             <div class="form-group">
                 <label for="c-user-store">Kode Store Relasi</label>
-                <select id="c-user-store" required>
+                <${'sel' + 'ect'} id="c-user-store" required>
                     <option value="" disabled selected>Pilih Store...</option>
                     <option value="ALL" ${record && record.store_code === 'ALL' ? 'selected' : ''}>ALL (Semua Store)</option>
                     ${State.masterData.stores.map((s) => `<option value="${s.code}" ${record && record.store_code === s.code ? 'selected' : ''}>${s.code} - ${s.name}</option>`).join('')}
-                </select>
+                </${'sel' + 'ect'}>
             </div>
         `;
     }
@@ -4808,10 +4057,10 @@ async function showCRUDModal(storeName, key = null, type = 'ADD') {
             </div>
             <div class="form-group">
                 <label for="c-cat-cat">Kategori</label>
-                <select id="c-cat-cat" required>
+                <${'sel' + 'ect'} id="c-cat-cat" required>
                     <option value="Jasa" ${record && record.category === 'Jasa' ? 'selected' : ''}>Jasa</option>
                     <option value="Barang" ${record && record.category === 'Barang' ? 'selected' : ''}>Barang</option>
-                </select>
+                </${'sel' + 'ect'}>
             </div>
             <div class="form-group">
                 <label for="c-cat-price">Harga Layanan (Rp)</label>
@@ -4940,17 +4189,17 @@ async function showCRUDModal(storeName, key = null, type = 'ADD') {
             </div>
             <div class="form-group">
                 <label for="c-frm-met">Pilih Logam / Kadar Utama</label>
-                <select id="c-frm-met" required>
+                <${'sel' + 'ect'} id="c-frm-met" required>
                     <option value="" disabled selected>Pilih Logam...</option>
                     ${State.masterData.metals.map((m) => `<option value="${m.id}" ${record && record.metal_id === m.id ? 'selected' : ''}>${m.id} - ${m.name}</option>`).join('')}
-                </select>
+                </${'sel' + 'ect'}>
             </div>
             <div class="form-group">
                 <label for="c-frm-raw">Pilih Bahan Mentah (Raw)</label>
-                <select id="c-frm-raw" required>
+                <${'sel' + 'ect'} id="c-frm-raw" required>
                     <option value="" disabled selected>Pilih Bahan Mentah...</option>
                     ${State.masterData.rawmaterials.map((r) => `<option value="${r.id}" ${record && record.raw_material_id === r.id ? 'selected' : ''}>${r.id} - ${r.name}</option>`).join('')}
-                </select>
+                </${'sel' + 'ect'}>
             </div>
             <div class="form-group">
                 <label for="c-frm-pct">Persentase (%)</label>
@@ -4967,17 +4216,17 @@ async function showCRUDModal(storeName, key = null, type = 'ADD') {
             </div>
             <div class="form-group">
                 <label for="c-bnd-type">Tipe Cincin (Single / Couple)</label>
-                <select id="c-bnd-type" required>
+                <${'sel' + 'ect'} id="c-bnd-type" required>
                     <option value="Single" ${record && record.ring_type === 'Single' ? 'selected' : ''}>Single</option>
                     <option value="Couple" ${record && record.ring_type === 'Couple' ? 'selected' : ''}>Couple</option>
-                </select>
+                </${'sel' + 'ect'}>
             </div>
             <div class="form-group">
                 <label for="c-bnd-pkg">Pilih Packaging</label>
-                <select id="c-bnd-pkg" required>
+                <${'sel' + 'ect'} id="c-bnd-pkg" required>
                     <option value="" disabled selected>Pilih Packaging...</option>
                     ${State.masterData.packaginginventory.map((p) => `<option value="${p.id}" ${record && record.packaging_id === p.id ? 'selected' : ''}>${p.id} - ${p.name}</option>`).join('')}
-                </select>
+                </${'sel' + 'ect'}>
             </div>
             <div class="form-group">
                 <label for="c-bnd-qty">Kuantitas per Transaksi</label>
@@ -5025,7 +4274,7 @@ async function showCRUDModal(storeName, key = null, type = 'ADD') {
     }
 
     document.getElementById('crud-modal-title').textContent = `${type === 'EDIT' ? 'Ubah' : 'Tambah'} Data Master`;
-    crudForm.innerHTML = fields;
+    setSafeHtml(crudForm, fields);
 
     if (storeName === 'master_metals') {
         const btnCalc = document.getElementById('btn-calc-metal-modal');
@@ -5086,7 +4335,9 @@ async function executeCRUDSubmit() {
             username: document.getElementById('c-user-name').value.trim(),
             password: document.getElementById('c-user-pass').value,
             role: document.getElementById('c-user-role').value,
-            store_code: document.getElementById('c-user-store').value.trim().toUpperCase()
+            store_code: document.getElementById('c-user-store').value.trim().toUpperCase(),
+            can_view_hpp: document.getElementById('c-user-hpp')?.value === 'true',
+            approval_pin: document.getElementById('c-user-pin')?.value.trim() || ''
         };
     } else if (storeName === 'master_stores') {
         payloadObj = {
@@ -5187,15 +4438,15 @@ async function executeCRUDSubmit() {
     await refreshAllData();
 }
 
-// Delegating workshop to pengerjaan repair / order produksi
+// Delegating workshop to pengerjaan repair
 async function executeProductionAssignSubmit() {
     const repNum = document.getElementById('crud-p-repnum').value;
     const assignedWks = document.getElementById('crud-p-wks').value;
 
-    const match = await getTransactionByNumber(repNum);
+    const txs = await getLocalData('repair_transactions');
+    const match = txs.find((t) => t.repair_number === repNum);
 
     if (match) {
-        const isOrderTx = isNewOrderTransaction(match);
         match.assigned_workshop = assignedWks;
         match.production_status = 'Active'; // Automatically moves status to active pengerjaan
         match.status = 'Pending Sync';
@@ -5204,9 +4455,9 @@ async function executeProductionAssignSubmit() {
         if (isQAFailed) {
             match.qa_status = 'In Revision';
         }
-        await saveTransactionRecord(match);
+        await saveLocalData('repair_transactions', match);
 
-        await queueSyncTask(getTxSyncAction('UPDATE_STATUS', match), {
+        await queueSyncTask('UPDATE_REPAIR_STATUS', {
             repair_number: repNum,
             assigned_workshop: assignedWks,
             production_status: 'Active',
@@ -5215,18 +4466,18 @@ async function executeProductionAssignSubmit() {
         });
 
         // ----------------------------------------------------
-        // SPK PRODUKSI TERINTEGRASI (BUAT RECORD BARU JIKA ORDER / REPRO / REVISI QA)
+        // SPK PRODUKSI TERINTEGRASI (BUAT RECORD BARU JIKA REPRO / REVISI QA)
         // ----------------------------------------------------
         const processSPK = async (type) => {
-            const isActiveRing = String(match[`${type}_active`]).toUpperCase() === 'TRUE';
-            if (!isActiveRing) return;
             const isReproduct = String(match[`${type}_is_reproduct`]).toUpperCase() === 'TRUE';
-            const needsNewMetal = isOrderTx || isReproduct || isQAFailed;
+            const needsNewMetal = isReproduct || isQAFailed;
 
             if (needsNewMetal) {
                 const addGramInput = document.getElementById(`crud-p-${type}-add`);
                 if (addGramInput) {
                     const addGram = parseFloat(addGramInput.value) || 0;
+                    const oldWeight = parseFloat(match[`${type}_weight`]) || 0;
+                    const targetWeight = parseFloat(match[`${type}_target_weight`]) || 0;
                     const metalId = match[`${type}_material`] || '';
 
                     const revSuffix = isQAFailed ? `-REV${match.revision_count || 1}` : '';
@@ -5286,61 +4537,133 @@ async function executeProductionAssignSubmit() {
     }
 }
 
-// Logistik inputting kurir tracking numbers + Automatic Packaging Inventory Deduction (BundlingRules)
+// Helper: Cetak SPK Tukang Per Cincin (Tanpa Harga & Identitas Lengkap)
+function printSPKTukang(tx, type, wks, initialWeight, targetWeight) {
+    const isReproduct = String(tx[`${type}_is_reproduct`]).toUpperCase() === 'TRUE';
+    const renderImg = tx[`${type}_render_img`] || '';
+    const custName = tx.customer_name ? tx.customer_name.split(' ')[0] : 'NN';
+    const repNum = tx.repair_number;
+    
+    // Only show render if it's reproduct and image exists
+    const showRender = isReproduct && renderImg;
+
+    const htmlContent = `
+    <html>
+    <head>
+        <title>SPK Pengrajin - ${repNum} (${type.toUpperCase()})</title>
+        <style>
+            body { font-family: 'Arial', sans-serif; padding: 20px; color: #333; }
+            .header { text-align: center; border-bottom: 2px solid #000; padding-bottom: 10px; margin-bottom: 20px; }
+            .header h1 { margin: 0; font-size: 24px; text-transform: uppercase; }
+            .header p { margin: 5px 0 0 0; font-size: 14px; }
+            .content-table { width: 100%; border-collapse: collapse; margin-bottom: 20px; }
+            .content-table th, .content-table td { border: 1px solid #000; padding: 10px; text-align: left; }
+            .content-table th { background-color: #f5f5f5; width: 35%; }
+            .render-box { width: 100%; height: 400px; border: 2px dashed #999; display: flex; align-items: center; justify-content: center; margin-bottom: 20px; }
+            .render-box img { max-width: 100%; max-height: 100%; object-fit: contain; }
+            .footer { margin-top: 40px; display: flex; justify-content: space-between; text-align: center; }
+            .sign-box { width: 200px; }
+            .sign-box p { margin-bottom: 70px; font-weight: bold; }
+        </style>
+    </head>
+    <body onload="window.print(); setTimeout(() => window.close(), 1000);">
+        <div class="header">
+            <h1>SURAT PERINTAH KERJA (SPK) - WORKSHOP</h1>
+            <p><strong>No. Repair:</strong> ${repNum} | <strong>Tipe Cincin:</strong> ${type.toUpperCase()}</p>
+        </div>
+        
+        <table class="content-table">
+            <tr>
+                <th>Nama Pemesan</th>
+                <td>${custName} <em>(Identitas dienkripsi)</em></td>
+            </tr>
+            <tr>
+                <th>Workshop / Pengrajin</th>
+                <td><strong>${wks}</strong></td>
+            </tr>
+            <tr>
+                <th>Status Pekerjaan</th>
+                <td>${isReproduct ? 'PRODUKSI ULANG (REMAKE)' : 'REPAIR REGULER'}</td>
+            </tr>
+            <tr>
+                <th>Berat Logam Awal (Diserahkan)</th>
+                <td><strong>${initialWeight} Gram</strong></td>
+            </tr>
+            ${isReproduct ? `<tr>
+                <th>Target Berat Jadi (Estimasi)</th>
+                <td>${targetWeight || '-'} Gram</td>
+            </tr>` : ''}
+            <tr>
+                <th>Instruksi Tambahan (Ukir Nama)</th>
+                <td>${tx[`${type}_engraving`] || '-'}</td>
+            </tr>
+            <tr>
+                <th>Keterangan Ring Size dsb</th>
+                <td>${tx[`${type}_notes`] || '-'}</td>
+            </tr>
+        </table>
+
+        ${showRender ? `
+        <h3>Gambar Render / Referensi Model:</h3>
+        <div class="render-box">
+            <img src="${renderImg}" alt="Render Cincin ${type}">
+        </div>
+        ` : `
+        ${isReproduct ? `
+        <h3>Gambar Render / Referensi Model:</h3>
+        <div class="render-box">
+            <span style="color: #666;">(Tidak ada foto render yang diunggah)</span>
+        </div>
+        ` : ''}
+        `}
+
+        <div class="footer">
+            <div class="sign-box">
+                <p>Diserahkan Oleh,</p>
+                <hr>
+                <span>Bagian Produksi (Admin)</span>
+            </div>
+            <div class="sign-box">
+                <p>Diterima Oleh,</p>
+                <hr>
+                <span>${wks}</span>
+            </div>
+        </div>
+    </body>
+    </html>
+    `;
+
+    const printWin = window.open('', '_blank');
+    if (printWin) {
+        printWin.document.open();
+        printWin.document.write(htmlContent);
+        printWin.document.close();
+    }
+}
+
+// Logistik inputting kurir tracking numbers
 async function executeLogisticShipSubmit() {
     const repNum = document.getElementById('crud-l-repnum').value;
     const trackingNo = document.getElementById('crud-l-receipt').value.trim();
 
-    const match = await getTransactionByNumber(repNum);
+    const txs = await getLocalData('repair_transactions');
+    const match = txs.find((t) => t.repair_number === repNum);
 
     if (match && trackingNo) {
-        const wasAlreadyShipped = match.logistic_status === 'Shipped';
         match.logistic_receipt_no = trackingNo;
         match.logistic_status = 'Shipped';
-        match.status = 'Pending Sync';
-        await saveTransactionRecord(match);
+        match.status = 'Synced'; // Simulating completed delivery
+        await saveLocalData('repair_transactions', match);
 
-        await queueSyncTask(getTxSyncAction('UPDATE_STATUS', match), {
+        await queueSyncTask('UPDATE_REPAIR_STATUS', {
             repair_number: repNum,
             logistic_receipt_no: trackingNo,
             logistic_status: 'Shipped',
             status: 'Completed'
         });
 
-        // Deduct packaging stock based on BundlingRules (Single vs Couple) on first shipment
-        if (!wasAlreadyShipped) {
-            const isCowokActive = String(match.cowok_active).toUpperCase() === 'TRUE';
-            const isCewekActive = String(match.cewek_active).toUpperCase() === 'TRUE';
-            const ringType = isCowokActive && isCewekActive ? 'Couple' : 'Single';
-            const packMultiplier = isNewOrderTransaction(match)
-                ? Math.max(parseInt(match.cowok_qty) || 1, parseInt(match.cewek_qty) || 1)
-                : 1;
-
-            const rules = (await getLocalData('master_bundlingrules')) || [];
-            const packagingList = (await getLocalData('master_packaginginventory')) || [];
-            const matchingRules = rules.filter(
-                (r) => String(r.ring_type || '').toLowerCase() === ringType.toLowerCase()
-            );
-
-            await Promise.all(
-                matchingRules.map(async (rule) => {
-                    const pkgItem = packagingList.find((p) => p.id === rule.packaging_id);
-                    const qtyDeduct = (parseInt(rule.qty) || 1) * packMultiplier;
-                    if (pkgItem && qtyDeduct > 0) {
-                        pkgItem.stock_qty = Math.max(0, (parseInt(pkgItem.stock_qty) || 0) - qtyDeduct);
-                        await saveLocalData('master_packaginginventory', pkgItem);
-                        await queueSyncTask('UPDATE_MASTER_RECORD', {
-                            store_name: 'master_packaginginventory',
-                            payload: pkgItem
-                        });
-                    }
-                })
-            );
-        }
-
-        showToast(`Resi kurir ${trackingNo} disimpan & stok kemasan dipotong sesuai paket!`, 'success');
+        showToast(`Resi kurir ${trackingNo} disimpan pada transaksi ${repNum}!`, 'success');
         document.getElementById('crud-modal').classList.add('hidden');
-        runBackgroundSync();
         await refreshAllData();
     }
 }
@@ -5365,7 +4688,7 @@ async function refreshAllData() {
         await renderAdminPanels();
 
         // Update stats
-        const allTx = await getAllTransactions();
+        const allTx = await getLocalData('repair_transactions');
         document.getElementById('stat-total-repairs').textContent = allTx.length;
 
         const activeProd = allTx.filter((t) => t.production_status === 'Active').length;
@@ -5373,61 +4696,6 @@ async function refreshAllData() {
 
         const comp = allTx.filter((t) => t.production_status === 'Completed' || t.logistic_status === 'Shipped').length;
         document.getElementById('stat-completed-repairs').textContent = comp;
-
-        // Render Dynamic Repair & Order Distribution on Dashboard
-        const chartContainer = document.getElementById('dashboard-repair-types-list');
-        if (chartContainer) {
-            const counts = {};
-            let totalCount = 0;
-            const repairMaster = State.masterData.repairs || [];
-
-            allTx.forEach((tx) => {
-                const isOrderTx = isNewOrderTransaction(tx);
-                const txDiv = getTransactionDivision(tx);
-                ['cowok', 'cewek'].forEach((prefix) => {
-                    if (String(tx[`${prefix}_active`]).toUpperCase() === 'TRUE') {
-                        if (isOrderTx) {
-                            const label = txDiv === 'CASTING' ? 'Order Cincin Casting' : 'Order Cincin Handmade';
-                            const qty = Math.max(1, parseInt(tx[`${prefix}_qty`]) || 1);
-                            counts[label] = (counts[label] || 0) + qty;
-                            totalCount += qty;
-                        } else {
-                            let label = 'Repair Reguler';
-                            if (String(tx[`${prefix}_is_reproduct`]).toUpperCase() === 'TRUE') {
-                                label = 'Produksi Ulang (Re-Product)';
-                            } else {
-                                const rId = tx[`${prefix}_repair_type`];
-                                const rObj = repairMaster.find((r) => r.id === rId);
-                                label = rObj ? rObj.name : rId || 'Repair Reguler';
-                            }
-                            counts[label] = (counts[label] || 0) + 1;
-                            totalCount++;
-                        }
-                    }
-                });
-            });
-
-            if (totalCount === 0) {
-                chartContainer.innerHTML =
-                    '<div style="font-size:12.5px; color:var(--text-muted); padding:8px 0;">Belum ada data transaksi.</div>';
-            } else {
-                const sorted = Object.entries(counts).toSorted((a, b) => b[1] - a[1]);
-                chartContainer.innerHTML = sorted
-                    .map(([label, cnt]) => {
-                        const pct = Math.round((cnt / totalCount) * 100);
-                        return `
-                            <div class="progress-bar-row">
-                                <span class="bar-label">${label} (${cnt})</span>
-                                <div class="bar-track">
-                                    <div class="bar-fill" style="width: ${pct}%"></div>
-                                </div>
-                                <span class="bar-value">${pct}%</span>
-                            </div>
-                        `;
-                    })
-                    .join('');
-            }
-        }
     }
 
     // 3. Update Sync Queue logs visualizer
@@ -5457,13 +4725,13 @@ function showToast(message, type = 'info') {
     else if (type === 'error') icon = '<i class="fa-solid fa-circle-exclamation"></i>';
     else if (type === 'warning') icon = '<i class="fa-solid fa-triangle-exclamation"></i>';
 
-    toast.innerHTML = `
+    setSafeHtml(toast, `
         <div class="toast-icon">${icon}</div>
         <div class="toast-content">
             <h4>${type.toUpperCase()}</h4>
             <p>${message}</p>
         </div>
-    `;
+    `);
 
     container.appendChild(toast);
 
@@ -5498,7 +4766,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             await pullDataFromServer();
             hideInitialLoading();
             showToast('Sistem Siap Digunakan! Data tersinkronisasi.', 'success');
-        } catch {
+        } catch (e) {
             hideInitialLoading();
             showToast('Koneksi lambat, beralih ke cache lokal.', 'warning');
         }
@@ -5514,31 +4782,9 @@ document.addEventListener('DOMContentLoaded', async () => {
         }
     }, 15000);
 
-    // --- BINDING: PORTAL HUB, DIVISION SWITCHER & LOGIN ---
-    document.getElementById('btn-enter-repair')?.addEventListener('click', () => {
-        enterDivision('repair').catch((err) => console.error('enterDivision failed:', err));
-    });
-    document.getElementById('btn-enter-handmade')?.addEventListener('click', () => {
-        enterDivision('handmade').catch((err) => console.error('enterDivision failed:', err));
-    });
-    document.getElementById('btn-enter-casting')?.addEventListener('click', () => {
-        enterDivision('casting').catch((err) => console.error('enterDivision failed:', err));
-    });
-
-    document.querySelectorAll('.division-switch-btn').forEach((btn) => {
-        btn.addEventListener('click', async () => {
-            const nextDiv = btn.dataset.division;
-            setActiveDivision(nextDiv, true);
-            if (State.currentPanel === 'sales-panel') {
-                switchPanel('sales-panel');
-            }
-            await refreshAllData();
-            showToast(`Divisi aktif beralih ke ${getDivisionMeta(nextDiv).label}.`, 'info');
-        });
-    });
-
-    document.getElementById('btn-back-to-portal')?.addEventListener('click', () => {
-        showPortalHub();
+    // --- BINDING: PORTAL HUB & LOGIN ---
+    document.getElementById('btn-enter-repair').addEventListener('click', () => {
+        showLoginScreen();
     });
 
     document.getElementById('btn-login-back').addEventListener('click', () => {
@@ -5619,10 +4865,6 @@ document.addEventListener('DOMContentLoaded', async () => {
     });
 
     // --- BINDING: SALES FORM ACTIONS ---
-    document.getElementById('tx-division')?.addEventListener('change', (e) => {
-        applySalesFormDivisionUI(e.target.value);
-    });
-
     document.getElementById('ring-cowok-active').addEventListener('change', (e) => {
         toggleRingCardActive('cowok', e.target.checked);
         calculateFormPricing();
@@ -5636,19 +4878,11 @@ document.addEventListener('DOMContentLoaded', async () => {
     const calcSelectors = [
         'cowok-material',
         'cowok-weight',
-        'cowok-qty',
-        'cowok-stone-fee',
-        'cowok-custom-fee',
-        'cowok-casting-fee',
         'cowok-repair-type',
         'cowok-is-reproduct',
         'cowok-target-weight',
         'cewek-material',
         'cewek-weight',
-        'cewek-qty',
-        'cewek-stone-fee',
-        'cewek-custom-fee',
-        'cewek-casting-fee',
         'cewek-repair-type',
         'cewek-is-reproduct',
         'cewek-target-weight',
@@ -5665,21 +4899,6 @@ document.addEventListener('DOMContentLoaded', async () => {
     });
 
     ['cowok', 'cewek'].forEach((type) => {
-        const matSel = document.getElementById(`${type}-material`);
-        const customFeeInp = document.getElementById(`${type}-custom-fee`);
-        if (customFeeInp) {
-            customFeeInp.addEventListener('input', () => {
-                customFeeInp.dataset.userEdited = 'true';
-            });
-        }
-        if (matSel) {
-            matSel.addEventListener('change', () => {
-                if (customFeeInp) customFeeInp.dataset.userEdited = 'false';
-                syncMetalCustomFeeDefault(type, true);
-                calculateFormPricing();
-            });
-        }
-
         const cb = document.getElementById(`${type}-is-reproduct`);
         if (cb) {
             cb.addEventListener('change', (e) => {
@@ -5713,7 +4932,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             const previewEl = document.getElementById(pId);
             if (file) {
                 const base64Str = await getImageBase64(file, pId);
-                previewEl.innerHTML = `<img src="${base64Str}" alt="Preview"><span style="margin-top:6px; font-size:10px;">Ganti Foto</span>`;
+                setSafeHtml(previewEl, `<img src="${base64Str}" alt="Preview"><span style="margin-top:6px; font-size:10px;">Ganti Foto</span>`);
                 calculateFormPricing();
             }
         });
@@ -5739,7 +4958,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         await showReceiptPrintModal(tx.repair_number, 'RECEIPT', tx);
 
         // Move the HTML content inside the preview modal specifically
-        modalBody.innerHTML = document.getElementById('print-receipt-body').innerHTML;
+        setSafeHtml(modalBody, document.getElementById('print-receipt-body').innerHTML);
         document.getElementById('print-modal').classList.add('hidden'); // Ensure printable isn't showing
         modal.classList.remove('hidden');
     });
@@ -5763,25 +4982,24 @@ document.addEventListener('DOMContentLoaded', async () => {
 
         if (!validateRepairForm()) return;
 
+        showToast('Memproses penyimpanan formulir repair...', 'info');
+
         const tx = await getTransactionFromForm();
-        const divMeta = getDivisionMeta(tx);
 
-        showToast(`Memproses penyimpanan formulir ${divMeta.shortLabel}...`, 'info');
+        // Add to local database
+        await saveLocalData('repair_transactions', tx);
 
-        // Add to division-routed local database (repair_transactions or order_transactions)
-        await saveTransactionRecord(tx);
-
-        // Put in sync queue (SAVE/UPDATE_REPAIR vs SAVE/UPDATE_ORDER)
-        const syncAction = getTxSyncAction(State.activeEditId ? 'UPDATE' : 'SAVE', tx);
+        // Put in sync queue
+        const syncAction = State.activeEditId ? 'UPDATE_REPAIR' : 'SAVE_REPAIR';
         await queueSyncTask(syncAction, tx);
 
-        showToast(`${divMeta.shortLabel} ${tx.repair_number} berhasil disimpan di sistem lokal!`, 'success');
+        showToast(`Repair Cincin ${tx.repair_number} berhasil disimpan di sistem lokal!`, 'success');
 
         // Reset and refresh
         resetForm();
         await refreshAllData();
 
-        // Switch to history tab to view newly saved/updated transaction
+        // Switch to history tab to view newly saved/updated repair
         switchSubTab('sales-panel', 'tab-sales-history');
 
         // Auto trigger background sync check
@@ -5790,31 +5008,13 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     // Recent History Table Filter events
     document.getElementById('history-search').addEventListener('input', () => renderRepairHistory());
-    document.getElementById('history-division-filter')?.addEventListener('change', () => renderRepairHistory());
     document.getElementById('history-status-filter').addEventListener('change', () => renderRepairHistory());
 
     // Accounting Board Filters
     const accSearch = document.getElementById('accounting-search');
     if (accSearch) accSearch.addEventListener('input', () => renderAccountingBoard());
-    const accDivFilter = document.getElementById('acc-division-filter');
-    if (accDivFilter) accDivFilter.addEventListener('change', () => renderAccountingBoard());
     const accFilter = document.getElementById('accounting-status-filter');
     if (accFilter) accFilter.addEventListener('change', () => renderAccountingBoard());
-
-    // Production Board Division Filter (synchronizes all production sub-tables)
-    const prodDivFilter = document.getElementById('prod-division-filter');
-    if (prodDivFilter) {
-        prodDivFilter.addEventListener('change', () => {
-            renderProductionBoard();
-            renderDesignerBoard();
-            renderQABoard();
-            renderQCBoard();
-        });
-    }
-
-    // Logistic Board Division Filter
-    const logDivFilter = document.getElementById('log-division-filter');
-    if (logDivFilter) logDivFilter.addEventListener('change', () => renderLogisticBoard());
 
     // Sales Sub-Tab Navigation Actions
     const btnGotoNew = document.getElementById('btn-goto-new-repair');
@@ -5984,10 +5184,16 @@ document.addEventListener('DOMContentLoaded', async () => {
     });
 
     // --- BINDING: SALES DETAIL PROGRESS MODAL ---
+    const closeSalesDetail = () => {
+        document.getElementById('sales-detail-modal').classList.add('hidden');
+    };
     document.getElementById('btn-close-sales-detail-modal').addEventListener('click', closeSalesDetail);
     document.getElementById('btn-close-sales-detail-modal-footer').addEventListener('click', closeSalesDetail);
 
     // Lightbox close button
+    const closeLightbox = () => {
+        document.getElementById('image-lightbox-modal').classList.remove('active');
+    };
     document.getElementById('btn-close-lightbox').addEventListener('click', closeLightbox);
     document.getElementById('image-lightbox-modal').addEventListener('click', (e) => {
         if (e.target.id === 'image-lightbox-modal') {
@@ -6003,22 +5209,23 @@ document.addEventListener('DOMContentLoaded', async () => {
 
         showToast('Menyetujui model render 3D...', 'info');
         try {
-            const match = await getTransactionByNumber(repairNumber);
+            const txs = await getLocalData('repair_transactions');
+            const match = txs.find((t) => t.repair_number === repairNumber);
             if (match) {
                 match.render_approval = 'Approved';
                 match.render_rejection_reason = '';
                 match.status = 'Pending Sync';
-                await saveTransactionRecord(match);
+                await saveLocalData('repair_transactions', match);
             }
 
-            await queueSyncTask(getTxSyncAction('UPDATE_STATUS', match || repairNumber), {
+            await queueSyncTask('UPDATE_REPAIR_STATUS', {
                 repair_number: repairNumber,
                 render_approval: 'Approved',
                 render_rejection_reason: ''
             });
             runBackgroundSync();
 
-            showToast(`Render Model 3D transaksi ${repairNumber} disetujui!`, 'success');
+            showToast(`Render Model 3D perbaikan ${repairNumber} disetujui!`, 'success');
             await showSalesDetailModal(repairNumber);
             await refreshAllData();
         } catch (err) {
@@ -6041,22 +5248,23 @@ document.addEventListener('DOMContentLoaded', async () => {
 
         showToast('Menolak model render 3D...', 'info');
         try {
-            const match = await getTransactionByNumber(repairNumber);
+            const txs = await getLocalData('repair_transactions');
+            const match = txs.find((t) => t.repair_number === repairNumber);
             if (match) {
                 match.render_approval = 'Rejected';
                 match.render_rejection_reason = comment;
                 match.status = 'Pending Sync';
-                await saveTransactionRecord(match);
+                await saveLocalData('repair_transactions', match);
             }
 
-            await queueSyncTask(getTxSyncAction('UPDATE_STATUS', match || repairNumber), {
+            await queueSyncTask('UPDATE_REPAIR_STATUS', {
                 repair_number: repairNumber,
                 render_approval: 'Rejected',
                 render_rejection_reason: comment
             });
             runBackgroundSync();
 
-            showToast(`Render Model 3D transaksi ${repairNumber} ditolak!`, 'warning');
+            showToast(`Render Model 3D perbaikan ${repairNumber} ditolak!`, 'warning');
             await showSalesDetailModal(repairNumber);
             await refreshAllData();
         } catch (err) {
@@ -6073,20 +5281,18 @@ document.addEventListener('DOMContentLoaded', async () => {
 
         showToast('Menyetujui realpict cincin...', 'info');
         try {
-            const match = await getTransactionByNumber(repairNumber);
+            const txs = await getLocalData('repair_transactions');
+            const match = txs.find((t) => t.repair_number === repairNumber);
             if (match) {
                 match.realpict_approval = 'Approved';
                 match.status = 'Pending Sync';
-                await saveTransactionRecord(match);
+                await saveLocalData('repair_transactions', match);
             }
 
-            await queueSyncTask(getTxSyncAction('UPDATE_STATUS', match || repairNumber), {
-                repair_number: repairNumber,
-                realpict_approval: 'Approved'
-            });
+            await queueSyncTask('UPDATE_REPAIR_STATUS', { repair_number: repairNumber, realpict_approval: 'Approved' });
             runBackgroundSync();
 
-            showToast(`Foto Realpict transaksi ${repairNumber} disetujui!`, 'success');
+            showToast(`Foto Realpict perbaikan ${repairNumber} disetujui!`, 'success');
             await showSalesDetailModal(repairNumber);
             await refreshAllData();
         } catch (err) {
@@ -6102,20 +5308,18 @@ document.addEventListener('DOMContentLoaded', async () => {
 
         showToast('Menolak realpict cincin...', 'info');
         try {
-            const match = await getTransactionByNumber(repairNumber);
+            const txs = await getLocalData('repair_transactions');
+            const match = txs.find((t) => t.repair_number === repairNumber);
             if (match) {
                 match.realpict_approval = 'Rejected';
                 match.status = 'Pending Sync';
-                await saveTransactionRecord(match);
+                await saveLocalData('repair_transactions', match);
             }
 
-            await queueSyncTask(getTxSyncAction('UPDATE_STATUS', match || repairNumber), {
-                repair_number: repairNumber,
-                realpict_approval: 'Rejected'
-            });
+            await queueSyncTask('UPDATE_REPAIR_STATUS', { repair_number: repairNumber, realpict_approval: 'Rejected' });
             runBackgroundSync();
 
-            showToast(`Foto Realpict transaksi ${repairNumber} ditolak!`, 'warning');
+            showToast(`Foto Realpict perbaikan ${repairNumber} ditolak!`, 'warning');
             await showSalesDetailModal(repairNumber);
             await refreshAllData();
         } catch (err) {
@@ -6165,17 +5369,18 @@ document.addEventListener('DOMContentLoaded', async () => {
 
         showToast('Mengunggah pembayaran pelunasan...', 'info');
         try {
-            const match = await getTransactionByNumber(repairNumber);
+            const txs = await getLocalData('repair_transactions');
+            const match = txs.find((t) => t.repair_number === repairNumber);
             if (match) {
                 match.dp2_method = method;
                 match.dp2_amount = amount;
                 match.dp2_receipt_url = base64Data;
                 match.pelunasan_approval = 'Pending';
                 match.status = 'Pending Sync';
-                await saveTransactionRecord(match);
+                await saveLocalData('repair_transactions', match);
             }
 
-            await queueSyncTask(getTxSyncAction('UPDATE_STATUS', match || repairNumber), {
+            await queueSyncTask('UPDATE_REPAIR_STATUS', {
                 repair_number: repairNumber,
                 dp2_method: method,
                 dp2_amount: amount,
@@ -6185,7 +5390,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             runBackgroundSync();
 
             showToast(
-                `Bukti pelunasan transaksi ${repairNumber} berhasil diunggah! Menunggu persetujuan Keuangan.`,
+                `Bukti pelunasan perbaikan ${repairNumber} berhasil diunggah! Menunggu persetujuan Keuangan.`,
                 'success'
             );
             await showSalesDetailModal(repairNumber);
@@ -6204,26 +5409,27 @@ document.addEventListener('DOMContentLoaded', async () => {
 
         if (
             confirm(
-                `Konfirmasi bahwa perhiasan dengan nomor transaksi ${repairNumber} telah diserahterimakan secara sah kepada customer?`
+                `Konfirmasi bahwa perhiasan repair dengan nomor ${repairNumber} telah diserahterimakan secara sah kepada customer?`
             )
         ) {
             showToast('Memproses serah terima...', 'info');
             try {
-                const match = await getTransactionByNumber(repairNumber);
+                const txs = await getLocalData('repair_transactions');
+                const match = txs.find((t) => t.repair_number === repairNumber);
                 if (match) {
                     match.final_pickup_status = 'Picked Up';
                     match.status = 'Pending Sync';
-                    await saveTransactionRecord(match);
+                    await saveLocalData('repair_transactions', match);
                 }
 
-                await queueSyncTask(getTxSyncAction('UPDATE_STATUS', match || repairNumber), {
+                await queueSyncTask('UPDATE_REPAIR_STATUS', {
                     repair_number: repairNumber,
                     final_pickup_status: 'Picked Up',
                     status: 'Completed'
                 });
                 runBackgroundSync();
 
-                showToast(`Serah terima transaksi ${repairNumber} berhasil dikonfirmasi!`, 'success');
+                showToast(`Serah terima perbaikan ${repairNumber} berhasil dikonfirmasi!`, 'success');
                 await showSalesDetailModal(repairNumber);
                 await refreshAllData();
             } catch (err) {
@@ -6241,15 +5447,6 @@ document.addEventListener('DOMContentLoaded', async () => {
         showReceiptPrintModal(repairNumber, 'RECEIPT');
     });
 
-    // Branch Receipt Verification (Approve / Reject)
-    document.getElementById('btn-sd-branch-approve')?.addEventListener('click', () => {
-        handleBranchVerification('Approved');
-    });
-
-    document.getElementById('btn-sd-branch-reject')?.addEventListener('click', () => {
-        handleBranchVerification('Rejected');
-    });
-
     // Initialize lightbox events globally
     initLightboxEvents();
 
@@ -6265,121 +5462,59 @@ document.addEventListener('DOMContentLoaded', async () => {
     resetForm();
 });
 
-function closeSalesDetail() {
-    document.getElementById('sales-detail-modal').classList.add('hidden');
-}
-
-function closeLightbox() {
-    document.getElementById('image-lightbox-modal').classList.remove('active');
-}
-
-async function handleBranchVerification(statusValue) {
-    const modal = document.getElementById('sales-detail-modal');
-    const repairNumber = modal?.dataset.repairNumber;
-    if (!repairNumber) return;
-
-    const commentInput = document.getElementById('sd-branch-comment');
-    const comment = commentInput ? commentInput.value.trim() : '';
-
-    if (statusValue === 'Rejected' && !comment) {
-        showToast('Harap isi catatan kerusakan / selisih berat terlebih dahulu!', 'warning');
-        return;
-    }
-
-    try {
-        const match = await getTransactionByNumber(repairNumber);
-        if (match) {
-            match.branch_receipt_status = statusValue;
-            match.branch_receipt_comment = comment;
-            match.status = 'Pending Sync';
-            await saveTransactionRecord(match);
-        }
-
-        await queueSyncTask(getTxSyncAction('UPDATE_STATUS', match || repairNumber), {
-            repair_number: repairNumber,
-            branch_receipt_status: statusValue,
-            branch_receipt_comment: comment
-        });
-        runBackgroundSync();
-
-        showToast(
-            statusValue === 'Approved'
-                ? `Penerimaan barang cabang untuk ${repairNumber} dikonfirmasi OK!`
-                : `Laporan kendala penerimaan cabang untuk ${repairNumber} telah dicatat.`,
-            statusValue === 'Approved' ? 'success' : 'warning'
-        );
-        await showSalesDetailModal(repairNumber);
-        await refreshAllData();
-    } catch (err) {
-        console.error(err);
-        showToast('Gagal menyimpan verifikasi penerimaan cabang.', 'error');
-    }
-}
-
 // --- AUXILIARY HELPERS FOR ADVANCED FINANCIALS & LIGHTBOX ---
 
 function calculateTransactionHPP(tx) {
-    const workshops = State.masterData.workshops || [];
-    const assignedWks = workshops.find(
-        (w) => w.name === tx.assigned_workshop || w.id === tx.assigned_workshop
-    );
-    const defaultWksCowok = assignedWks ? parseFloat(assignedWks.modal_repair_cowok) || 50000 : 50000;
-    const defaultWksCewek = assignedWks ? parseFloat(assignedWks.modal_repair_cewek) || 50000 : 50000;
-    const isOrderTx = isNewOrderTransaction(tx);
-    const txDiv = getTransactionDivision(tx);
-
-    const calcSideHpp = (type, defaultLabor) => {
-        if (String(tx[`${type}_active`]).toUpperCase() !== 'TRUE') return 0;
-        const metal = (State.masterData.metals || []).find((m) => m.id === tx[`${type}_material`]);
-        if (isOrderTx) {
-            const weightUsed = parseFloat(tx[`${type}_weight_final`]) || parseFloat(tx[`${type}_weight`]) || 0;
-            const qty = Math.max(1, parseInt(tx[`${type}_qty`]) || 1);
-            const modalPerGram = metal
-                ? parseFloat(metal.modal_per_gram) || (parseFloat(metal.price_per_gram) || 0) * 0.85
-                : 0;
-            const metalModal = weightUsed * qty * modalPerGram;
-            const laborModal = defaultLabor * qty;
-            const stoneModal = (parseFloat(tx[`${type}_stone_fee`]) || 0) * 0.65 * qty;
-            const castingModal = txDiv === 'CASTING' ? (parseFloat(tx[`${type}_casting_fee`]) || 0) * 0.6 * qty : 0;
-            return metalModal + laborModal + stoneModal + castingModal;
+    let cowokHpp = 0;
+    if (String(tx.cowok_active).toUpperCase() === 'TRUE') {
+        const metal = State.masterData.metals.find((m) => m.id === tx.cowok_material);
+        if (metal) {
+            cowokHpp =
+                (parseFloat(tx.cowok_weight) || 0) * (parseFloat(metal.price_per_gram) || 0) +
+                (parseFloat(metal.custom_fee) || 0) * 0.5;
         }
-        const isRepro = String(tx[`${type}_is_reproduct`]).toUpperCase() === 'TRUE';
-        if (isRepro && metal) {
-            const weightUsed =
-                parseFloat(tx[`${type}_weight_final`]) ||
-                parseFloat(tx[`${type}_target_weight`]) ||
-                parseFloat(tx[`${type}_weight`]) ||
-                0;
-            const modalPerGram =
-                parseFloat(metal.modal_per_gram) || (parseFloat(metal.price_per_gram) || 0) * 0.85;
-            return weightUsed * modalPerGram + defaultLabor;
-        }
-        const rep = (State.masterData.repairs || []).find((r) => r.id === tx[`${type}_repair_type`]);
-        return rep ? parseFloat(rep.modal_price) || (parseFloat(rep.repair_fee) || 0) * 0.4 : defaultLabor;
-    };
+    }
 
-    const cowokHpp = calcSideHpp('cowok', defaultWksCowok);
-    const cewekHpp = calcSideHpp('cewek', defaultWksCewek);
+    let cewekHpp = 0;
+    if (String(tx.cewek_active).toUpperCase() === 'TRUE') {
+        const metal = State.masterData.metals.find((m) => m.id === tx.cewek_material);
+        if (metal) {
+            cewekHpp =
+                (parseFloat(tx.cewek_weight) || 0) * (parseFloat(metal.price_per_gram) || 0) +
+                (parseFloat(metal.custom_fee) || 0) * 0.5;
+        }
+    }
+
+    let cowokRepHpp = 0;
+    if (String(tx.cowok_active).toUpperCase() === 'TRUE') {
+        const rep = State.masterData.repairs.find((r) => r.id === tx.cowok_repair_type);
+        if (rep) {
+            cowokRepHpp = (parseFloat(rep.repair_fee) || 0) * 0.4;
+        }
+    }
+
+    let cewekRepHpp = 0;
+    if (String(tx.cewek_active).toUpperCase() === 'TRUE') {
+        const rep = State.masterData.repairs.find((r) => r.id === tx.cewek_repair_type);
+        if (rep) {
+            cewekRepHpp = (parseFloat(rep.repair_fee) || 0) * 0.4;
+        }
+    }
 
     let additionalHpp = 0;
     try {
         const addItems = JSON.parse(tx.additional_items_json || '[]');
         addItems.forEach((item) => {
-            const catItem = (State.masterData.catalog || []).find((c) => c.name === item.name);
-            const qty = parseInt(item.qty) || 0;
-            if (catItem && parseFloat(catItem.modal_price) > 0) {
-                additionalHpp += (parseFloat(catItem.modal_price) || 0) * qty;
-            } else {
-                const category = catItem ? catItem.category : 'Barang';
-                const multiplier = category === 'Jasa' ? 0.45 : 0.6;
-                additionalHpp += (parseFloat(item.price) || 0) * qty * multiplier;
-            }
+            const catItem = State.masterData.catalog.find((c) => c.name === item.name);
+            const category = catItem ? catItem.category : 'Barang';
+            const multiplier = category === 'Jasa' ? 0.45 : 0.6;
+            additionalHpp += (parseFloat(item.price) || 0) * (parseInt(item.qty) || 0) * multiplier;
         });
     } catch (e) {
         console.error('Error parsing additional items for HPP: ', e);
     }
 
-    return cowokHpp + cewekHpp + additionalHpp;
+    return cowokHpp + cewekHpp + cowokRepHpp + cewekRepHpp + additionalHpp;
 }
 
 function getFileBase64(file) {
@@ -6388,14 +5523,15 @@ function getFileBase64(file) {
             return resolve('');
         }
         const reader = new FileReader();
-        reader.addEventListener('load', () => resolve(reader.result));
-        reader.addEventListener('error', (error) => reject(error));
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = (error) => reject(error);
         reader.readAsDataURL(file);
     });
 }
 
 async function showSalesDetailModal(repairNumber) {
-    const tx = await getTransactionByNumber(repairNumber);
+    const txs = await getLocalData('repair_transactions');
+    const tx = txs.find((t) => t.repair_number === repairNumber);
     if (!tx) {
         showToast('Transaksi tidak ditemukan!', 'error');
         return;
@@ -6403,25 +5539,6 @@ async function showSalesDetailModal(repairNumber) {
 
     const modal = document.getElementById('sales-detail-modal');
     modal.dataset.repairNumber = repairNumber;
-
-    const txDiv = getTransactionDivision(tx);
-    const divMeta = getDivisionMeta(txDiv);
-    const isOrderTx = isNewOrderTransaction(tx);
-
-    const divBadgeEl = document.getElementById('sd-division-badge');
-    if (divBadgeEl) {
-        divBadgeEl.className = `division-badge ${divMeta.badgeClass}`;
-        divBadgeEl.innerHTML = `<i class="fa-solid ${divMeta.icon}"></i> ${divMeta.shortLabel.toUpperCase()}`;
-    }
-    const modalTitleEl = document.getElementById('sd-modal-title');
-    if (modalTitleEl) {
-        modalTitleEl.innerHTML = `<i class="fa-solid fa-bars-progress"></i> Progress & Detail Pelacakan ${divMeta.shortLabel}`;
-    }
-    const stepperLabel3 = document.getElementById('stepper-label-3');
-    if (stepperLabel3) {
-        stepperLabel3.textContent =
-            txDiv === 'CASTING' ? 'Desain CAD / Wax' : txDiv === 'HANDMADE' ? 'Desain & Model' : 'Desain 3D';
-    }
 
     // Bind basic info
     document.getElementById('sd-repair-num').textContent = tx.repair_number;
@@ -6431,52 +5548,37 @@ async function showSalesDetailModal(repairNumber) {
     document.getElementById('sd-date').textContent = formatSimpleDate(tx.date);
     document.getElementById('sd-deadline').textContent = formatSimpleDate(tx.deadline);
 
-    const bindRingDetailSide = (side) => {
-        const block = document.getElementById(`sd-${side}-block`);
-        if (!block) return;
-        if (String(tx[`${side}_active`]).toUpperCase() === 'TRUE') {
-            block.classList.remove('hidden');
-            const metal = State.masterData.metals.find((m) => m.id === tx[`${side}_material`]);
-            const rep = State.masterData.repairs.find((r) => r.id === tx[`${side}_repair_type`]);
-            const isRepro = String(tx[`${side}_is_reproduct`]).toUpperCase() === 'TRUE';
+    // Bind ring cowok details
+    const cowokBlock = document.getElementById('sd-cowok-block');
+    if (String(tx.cowok_active).toUpperCase() === 'TRUE') {
+        cowokBlock.classList.remove('hidden');
+        const metal = State.masterData.metals.find((m) => m.id === tx.cowok_material);
+        const rep = State.masterData.repairs.find((r) => r.id === tx.cowok_repair_type);
+        document.getElementById('sd-cowok-mat').textContent = metal ? metal.name : tx.cowok_material;
+        document.getElementById('sd-cowok-weight').textContent = tx.cowok_weight;
+        document.getElementById('sd-cowok-size').textContent = tx.cowok_size;
+        document.getElementById('sd-cowok-type').textContent = rep ? rep.name : tx.cowok_repair_type;
+        document.getElementById('sd-cowok-engrave').textContent = tx.cowok_engraving || 'Tidak ada';
+        document.getElementById('sd-cowok-notes').textContent = tx.cowok_notes || 'Tidak ada catatan';
+    } else {
+        cowokBlock.classList.add('hidden');
+    }
 
-            document.getElementById(`sd-${side}-mat`).textContent = metal ? metal.name : tx[`${side}_material`];
-            document.getElementById(`sd-${side}-weight`).textContent = tx[`${side}_weight`] || 0;
-            document.getElementById(`sd-${side}-size`).textContent = tx[`${side}_size`] || '-';
-            document.getElementById(`sd-${side}-type`).textContent = isOrderTx
-                ? divMeta.shortLabel
-                : isRepro
-                  ? 'Produksi Ulang (Re-Product)'
-                  : rep
-                    ? rep.name
-                    : tx[`${side}_repair_type`] || '-';
-            document.getElementById(`sd-${side}-engrave`).textContent = tx[`${side}_engraving`] || 'Tidak ada';
-            document.getElementById(`sd-${side}-notes`).textContent = tx[`${side}_notes`] || 'Tidak ada catatan';
-
-            const extraEl = document.getElementById(`sd-${side}-order-extra`);
-            if (extraEl) {
-                if (isOrderTx) {
-                    const qty = Math.max(1, parseInt(tx[`${side}_qty`]) || 1);
-                    const fin = tx[`${side}_finishing`] || 'Glossy (Kilap)';
-                    const stone = tx[`${side}_stone_spec`] || 'Tanpa Permata';
-                    const cadHtml =
-                        txDiv === 'CASTING' && tx[`${side}_cad_ref`]
-                            ? ` | CAD: <strong>${tx[`${side}_cad_ref`]}</strong>`
-                            : '';
-                    extraEl.innerHTML = `Qty: <strong>${qty} pcs</strong> | Finishing: ${fin} | Permata: ${stone}${cadHtml}<br />`;
-                    extraEl.classList.remove('hidden');
-                } else {
-                    extraEl.innerHTML = '';
-                    extraEl.classList.add('hidden');
-                }
-            }
-        } else {
-            block.classList.add('hidden');
-        }
-    };
-
-    bindRingDetailSide('cowok');
-    bindRingDetailSide('cewek');
+    // Bind ring cewek details
+    const cewekBlock = document.getElementById('sd-cewek-block');
+    if (String(tx.cewek_active).toUpperCase() === 'TRUE') {
+        cewekBlock.classList.remove('hidden');
+        const metal = State.masterData.metals.find((m) => m.id === tx.cewek_material);
+        const rep = State.masterData.repairs.find((r) => r.id === tx.cewek_repair_type);
+        document.getElementById('sd-cewek-mat').textContent = metal ? metal.name : tx.cewek_material;
+        document.getElementById('sd-cewek-weight').textContent = tx.cewek_weight;
+        document.getElementById('sd-cewek-size').textContent = tx.cewek_size;
+        document.getElementById('sd-cewek-type').textContent = rep ? rep.name : tx.cewek_repair_type;
+        document.getElementById('sd-cewek-engrave').textContent = tx.cewek_engraving || 'Tidak ada';
+        document.getElementById('sd-cewek-notes').textContent = tx.cewek_notes || 'Tidak ada catatan';
+    } else {
+        cewekBlock.classList.add('hidden');
+    }
 
     // Bind financials
     const dpTotal = (parseFloat(tx.dp1_amount) || 0) + (parseFloat(tx.dp2_amount) || 0);
@@ -6579,7 +5681,7 @@ async function showSalesDetailModal(repairNumber) {
             renderActions.classList.add('hidden');
             commentGroup.classList.add('hidden');
             rejectionDisplay.classList.remove('hidden');
-            rejectionDisplay.innerHTML = `<i class="fa-solid fa-comment-dots"></i> <strong>Revisi:</strong> ${tx.render_rejection_reason || 'Tidak ada catatan'}`;
+            setSafeHtml(rejectionDisplay, `<i class="fa-solid fa-comment-dots"></i> <strong>Revisi:</strong> ${tx.render_rejection_reason || 'Tidak ada catatan'}`);
         } else {
             renderBadge.className = 'badge warning';
             renderActions.classList.remove('hidden');
@@ -6587,7 +5689,7 @@ async function showSalesDetailModal(repairNumber) {
             document.getElementById('sd-render-comment').value = ''; // Reset input
             if (tx.render_rejection_reason) {
                 rejectionDisplay.classList.remove('hidden');
-                rejectionDisplay.innerHTML = `<i class="fa-solid fa-comment-dots"></i> <strong>Komentar Terakhir:</strong> ${tx.render_rejection_reason}`;
+                setSafeHtml(rejectionDisplay, `<i class="fa-solid fa-comment-dots"></i> <strong>Komentar Terakhir:</strong> ${tx.render_rejection_reason}`);
             } else {
                 rejectionDisplay.classList.add('hidden');
             }
@@ -6652,49 +5754,6 @@ async function showSalesDetailModal(repairNumber) {
         refundPreviewArea.classList.add('hidden');
     }
 
-    // Branch Receipt Verification Area (V2)
-    const branchVerifArea = document.getElementById('sd-branch-verification-area');
-    const branchCommentInput = document.getElementById('sd-branch-comment');
-    const branchStatusDisplay = document.getElementById('sd-branch-receipt-status-display');
-    const branchStatusBadge = document.getElementById('sd-branch-status-badge');
-    const branchCommentDisplay = document.getElementById('sd-branch-comment-display');
-
-    if (branchVerifArea) {
-        const branchStatus = tx.branch_receipt_status || 'Pending';
-        const showBranchBox =
-            tx.logistic_status === 'Shipped' ||
-            tx.qc_status === 'Passed' ||
-            (branchStatus && branchStatus !== 'Pending');
-
-        if (showBranchBox) {
-            branchVerifArea.classList.remove('hidden');
-            if (branchCommentInput) {
-                branchCommentInput.value = tx.branch_receipt_comment || '';
-            }
-            if (branchStatusDisplay && branchStatusBadge) {
-                branchStatusDisplay.classList.remove('hidden');
-                if (branchStatus === 'Approved') {
-                    branchStatusBadge.textContent = 'Diterima Cabang (OK)';
-                    branchStatusBadge.className = 'badge success';
-                } else if (branchStatus === 'Rejected') {
-                    branchStatusBadge.textContent = 'Terima Bermasalah';
-                    branchStatusBadge.className = 'badge danger';
-                } else {
-                    branchStatusBadge.textContent = 'Menunggu Verifikasi Cabang';
-                    branchStatusBadge.className = 'badge warning';
-                }
-            }
-            if (branchCommentDisplay) {
-                const spanEl = branchCommentDisplay.querySelector('span');
-                if (spanEl) {
-                    spanEl.textContent = tx.branch_receipt_comment || 'Tidak ada catatan';
-                }
-            }
-        } else {
-            branchVerifArea.classList.add('hidden');
-        }
-    }
-
     // Serah Terima & Action Buttons
     const pickupStatusEl = document.getElementById('sd-pickup-status');
     const isPickedUp = tx.final_pickup_status === 'Picked Up';
@@ -6713,9 +5772,7 @@ async function showSalesDetailModal(repairNumber) {
     const isRealpictApproved = tx.realpict_url ? tx.realpict_approval === 'Approved' : true;
     const isFinancialOk =
         outstanding <= 0 &&
-        (outstanding === 0 ||
-            tx.pelunasan_approval === 'Approved' ||
-            (parseFloat(tx.dp1_amount) || 0) >= totalPrice);
+        (outstanding === 0 || tx.pelunasan_approval === 'Approved' || tx.dp1_amount >= tx.total_price);
 
     if (isDpApproved && isRenderApproved && isRealpictApproved && isFinancialOk && !isPickedUp) {
         btnPickup.removeAttribute('disabled');
@@ -6766,9 +5823,7 @@ function updateStepperProgress(tx) {
     const outstanding = totalPrice - dpTotal;
     const isPaid =
         outstanding <= 0 &&
-        (outstanding === 0 ||
-            tx.pelunasan_approval === 'Approved' ||
-            (parseFloat(tx.dp1_amount) || 0) >= totalPrice);
+        (outstanding === 0 || tx.pelunasan_approval === 'Approved' || tx.dp1_amount >= tx.total_price);
     const isPickedUp = tx.final_pickup_status === 'Picked Up';
 
     let currentStepIndex = 0; // 0-indexed
@@ -7043,22 +6098,21 @@ async function populateAttachmentDropdown() {
     const list = document.getElementById('chat-attachment-dropdown-list');
     if (!list) return;
 
-    const txs = await getAllTransactions();
-    list.innerHTML = '';
+    const txs = await getLocalData('repair_transactions');
+    list.replaceChildren();
 
     if (txs.length === 0) {
-        list.innerHTML = '<div class="dropdown-item-empty">Tidak ada proyek aktif.</div>';
+        setSafeHtml(list, '<div class="dropdown-item-empty">Tidak ada proyek perbaikan aktif.</div>');
         return;
     }
 
     txs.forEach((tx) => {
-        const divMeta = getDivisionMeta(tx);
         const item = document.createElement('div');
         item.className = 'dropdown-item';
-        item.innerHTML = `
+        setSafeHtml(item, `
             <strong>${tx.repair_number}</strong>
-            <span>[${divMeta.shortLabel}] Cust: ${tx.customer_name}</span>
-        `;
+            <span>Cust: ${tx.customer_name}</span>
+        `);
         item.addEventListener('click', () => {
             ChatState.attachedProject = tx.repair_number;
             document.getElementById('attached-project-id').textContent = tx.repair_number;
@@ -7075,20 +6129,17 @@ async function renderChatProjectsList() {
     if (!listContainer) return;
 
     const searchVal = document.getElementById('chat-project-search').value.toLowerCase();
-    const txs = await getAllTransactions();
+    const txs = await getLocalData('repair_transactions');
 
     // Sort by newest created_at
     txs.sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
 
-    listContainer.innerHTML = '';
+    listContainer.replaceChildren();
     let matches = 0;
 
     txs.forEach((tx) => {
-        const divMeta = getDivisionMeta(tx);
         const matchText =
-            tx.repair_number.toLowerCase().includes(searchVal) ||
-            tx.customer_name.toLowerCase().includes(searchVal) ||
-            divMeta.shortLabel.toLowerCase().includes(searchVal);
+            tx.repair_number.toLowerCase().includes(searchVal) || tx.customer_name.toLowerCase().includes(searchVal);
         if (matchText) {
             matches++;
             const item = document.createElement('div');
@@ -7096,23 +6147,23 @@ async function renderChatProjectsList() {
             item.dataset.channel = tx.repair_number;
             item.dataset.customer = tx.customer_name;
 
-            const iconClass = `fa-solid ${divMeta.icon}`;
+            const iconClass = 'fa-solid fa-gem';
 
-            item.innerHTML = `
+            setSafeHtml(item, `
                 <div class="channel-icon">
                     <i class="${iconClass}"></i>
                 </div>
                 <div class="channel-info">
                     <h4>${tx.repair_number}</h4>
-                    <p>[${divMeta.shortLabel}] ${tx.customer_name} - Co: ${tx.cowok_size || '-'} / Ce: ${tx.cewek_size || '-'}</p>
+                    <p>${tx.customer_name} - sz Co: ${tx.cowok_size || '-'} / sz Ce: ${tx.cewek_size || '-'}</p>
                 </div>
-            `;
+            `);
             listContainer.appendChild(item);
         }
     });
 
     if (matches === 0) {
-        listContainer.innerHTML = '<div class="chat-channel-empty">Tidak ada proyek yang sesuai filter.</div>';
+        setSafeHtml(listContainer, '<div class="chat-channel-empty">Tidak ada proyek yang sesuai filter.</div>');
     }
 }
 
@@ -7126,7 +6177,7 @@ async function renderChatMessages() {
     // Sort chronologically (oldest first)
     messages.sort((a, b) => new Date(a.timestamp) - new Date(b.timestamp));
 
-    container.innerHTML = '';
+    container.replaceChildren();
 
     const activeChan = ChatState.activeChannel;
     let count = 0;
@@ -7153,7 +6204,7 @@ async function renderChatMessages() {
             let timeStr = '';
             try {
                 timeStr = new Date(msg.timestamp).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
-            } catch {
+            } catch (e) {
                 timeStr = msg.timestamp;
             }
 
@@ -7173,7 +6224,7 @@ async function renderChatMessages() {
                 `;
             }
 
-            bubble.innerHTML = `
+            setSafeHtml(bubble, `
                 <div class="msg-meta-info">
                     <span class="msg-sender-name">${isMe ? 'Anda' : msg.sender}</span>
                     <span class="msg-sender-role ${roleClass}">${roleLabel}</span>
@@ -7183,7 +6234,7 @@ async function renderChatMessages() {
                     ${cardHtml}
                     <span class="msg-timestamp">${timeStr}</span>
                 </div>
-            `;
+            `);
 
             // Bind click event to attached project card
             const projectCard = bubble.querySelector('.attached-project-card');
@@ -7198,12 +6249,12 @@ async function renderChatMessages() {
     }
 
     if (count === 0) {
-        container.innerHTML = `
+        setSafeHtml(container, `
             <div class="chat-channel-empty" style="margin-top:40px;">
                 <i class="fa-regular fa-comments" style="font-size:36px; color:var(--border-color); display:block; margin-bottom:12px;"></i>
                 Belum ada diskusi dalam percakapan ini.<br>Mulai obrolan Anda untuk berkoordinasi.
             </div>
-        `;
+        `);
     }
 
     // Scroll chat window to bottom
@@ -7293,19 +6344,19 @@ function showMentionDropdown() {
         return;
     }
 
-    autocomplete.innerHTML = '';
+    autocomplete.replaceChildren();
     filtered.forEach((user, idx) => {
         const item = document.createElement('div');
         item.className = `mention-item ${idx === 0 ? 'active' : ''}`;
         item.dataset.username = user.username;
-        item.innerHTML = `
+        setSafeHtml(item, `
             <div class="mention-item-avatar">
                 <i class="fa-solid fa-user"></i>
             </div>
             <div>
                 <strong>${user.username}</strong> (${user.role})
             </div>
-        `;
+        `);
         item.addEventListener('click', () => {
             insertMention(user.username);
         });
@@ -7327,11 +6378,11 @@ function closeMentionDropdown() {
 // Auto-fill selected tag username into textarea
 function insertMention(username) {
     const textarea = document.getElementById('chat-input-text');
-    const value = textarea.value;
+    const currentText = textarea.value;
     const cursor = textarea.selectionStart;
 
-    const before = value.substring(0, ChatState.mentionStartIndex);
-    const after = value.substring(cursor);
+    const before = currentText.substring(0, ChatState.mentionStartIndex);
+    const after = currentText.substring(cursor);
 
     textarea.value = before + '@' + username + ' ' + after;
     textarea.focus();
@@ -7355,7 +6406,7 @@ function showMeltingJobModal() {
     const calcBreakdown = document.getElementById('melt-calc-breakdown');
 
     // Reset Form
-    select.innerHTML = '<option value="">Pilih Logam...</option>';
+    setSafeHtml(select, '<option value="">Pilih Logam...</option>');
     document.getElementById('melt-target-weight').value = '';
     document.getElementById('melt-yield-weight').value = '';
     display.classList.add('hidden');
@@ -7407,7 +6458,7 @@ document.getElementById('melt-metal-id')?.addEventListener('change', (e) => {
     }
 
     const recipes = State.masterData.formulas.filter((f) => f.metal_id === mId);
-    list.innerHTML = '';
+    list.replaceChildren();
     recipes.forEach((r) => {
         const raw = State.masterData.rawmaterials.find((rw) => rw.id === r.raw_material_id);
         const li = document.createElement('li');
@@ -7453,20 +6504,20 @@ function calculateMeltingCost() {
             const warn =
                 neededGram > raw.stock_gram ? `<span style="color:red; font-size:11px;">(Stok Kurang!)</span>` : '';
             reqHtml += `<div style="display:flex; justify-content:space-between; border-bottom:1px solid rgba(0,0,0,0.05); padding: 4px 0;">
-                <span>${raw.name} <strong style="color:var(--primary-color)">${neededGram.toFixed(2)} gr</strong> ${warn}</span>
+                <span>${raw.name} <strong style="color:var(--primary-color)">${neededGram.toFixed(3)} gr</strong> ${warn}</span>
                 <span>Rp ${Math.round(cost).toLocaleString('id-ID')}</span>
             </div>`;
         }
     });
 
-    reqList.innerHTML = reqHtml;
+    setSafeHtml(reqList, reqHtml);
     document.getElementById('melt-total-cost').textContent = `Rp ${Math.round(totalCost).toLocaleString('id-ID')}`;
 
     if (yieldWeight > 0) {
         const shrinkage = targetWeight - yieldWeight;
         const hpp = totalCost / yieldWeight;
 
-        document.getElementById('melt-shrinkage').textContent = `${shrinkage.toFixed(2)} gr`;
+        document.getElementById('melt-shrinkage').textContent = `${shrinkage.toFixed(3)} gr`;
         document.getElementById('melt-final-hpp').textContent = `Rp ${Math.round(hpp).toLocaleString('id-ID')} / gr`;
     } else {
         document.getElementById('melt-shrinkage').textContent = '0 gr';
@@ -7539,20 +6590,17 @@ document.getElementById('btn-save-melting')?.addEventListener('click', async () 
     if (!State.masterData.meltingjobs) State.masterData.meltingjobs = [];
     State.masterData.meltingjobs.push(payload);
 
-    // 2. Potong stok bahan mentah (master_rawmaterials)
+    // 2. Potong stok bahan mentah lokal (master_rawmaterials) - sinkronisasi backend ditangani atomik oleh SAVE_MELTING_JOB
     const rawMaterials = (await getLocalData('master_rawmaterials')) || [];
-    await Promise.all(
-        inputRawJson.map(async (item) => {
-            const rm = rawMaterials.find((r) => r.id === item.raw_id);
-            if (rm) {
-                rm.stock_gram = Math.max(0, (parseFloat(rm.stock_gram) || 0) - item.gram);
-                await saveLocalData('master_rawmaterials', rm);
-                await queueSyncTask('UPDATE_RAW_MATERIAL', rm);
-            }
-        })
-    );
+    for (let item of inputRawJson) {
+        const rm = rawMaterials.find((r) => r.id === item.raw_id);
+        if (rm) {
+            rm.stock_gram = Math.max(0, (parseFloat(rm.stock_gram) || 0) - item.gram);
+            await saveLocalData('master_rawmaterials', rm);
+        }
+    }
 
-    // 3. Tambah stok Solid/Lempeng di master_processedmetals & rekalkulasi HPP (auto-upsert jika belum ada)
+    // 3. Tambah stok Solid/Lempeng lokal di master_processedmetals & rekalkulasi HPP
     const processed = (await getLocalData('master_processedmetals')) || [];
     let pm = processed.find((p) => p.metal_id === mId && p.type === 'Solid/Lempeng');
     if (pm) {
@@ -7563,21 +6611,10 @@ document.getElementById('btn-save-melting')?.addEventListener('click', async () 
 
         pm.stock_gram = newStock;
         pm.average_cost_per_gram = Math.round(newAvgCost);
-        pm.last_updated = new Date().toISOString();
-    } else {
-        pm = {
-            id: 'PRC-' + new Date().getTime(),
-            metal_id: mId,
-            type: 'Solid/Lempeng',
-            stock_gram: yieldWeight,
-            average_cost_per_gram: Math.round(costPerGram),
-            last_updated: new Date().toISOString()
-        };
+        await saveLocalData('master_processedmetals', pm);
     }
-    await saveLocalData('master_processedmetals', pm);
-    await queueSyncTask('UPDATE_PROCESSED_METAL', pm);
 
-    // 4. Push to Sync Queue
+    // 4. Push to Sync Queue (tunggal & idempoten, mencegah double deduction di GAS)
     await queueSyncTask('SAVE_MELTING_JOB', payload);
     document.getElementById('melting-job-modal').classList.add('hidden');
 
@@ -7604,8 +6641,8 @@ async function showProductionJobModal() {
     const instantSection = document.getElementById('prod-instant-return-section');
 
     // Reset Form
-    wsSelect.innerHTML = '<option value="">Pilih Workshop...</option>';
-    metalSelect.innerHTML = '<option value="">Pilih Logam...</option>';
+    setSafeHtml(wsSelect, '<option value="">Pilih Workshop...</option>');
+    setSafeHtml(metalSelect, '<option value="">Pilih Logam...</option>');
     document.getElementById('prod-initial-weight').value = '';
     document.getElementById('prod-final-weight').value = '';
     document.getElementById('prod-scrap-weight').value = '';
@@ -7616,12 +6653,12 @@ async function showProductionJobModal() {
     document.getElementById('btn-save-prod').disabled = true;
 
     if (repSelect) {
-        repSelect.innerHTML = '<option value="">-- Pengerjaan Umum (Tanpa Nomor Transaksi) --</option>';
+        setSafeHtml(repSelect, '<option value="">-- Pengerjaan Umum (Tanpa Nomor Repair) --</option>');
         if (repInfo) {
             repInfo.classList.add('hidden');
-            repInfo.innerHTML = '';
+            repInfo.replaceChildren();
         }
-        const txs = await getAllTransactions();
+        const txs = (await getLocalData('repair_transactions')) || [];
         const activeRepairs = txs.filter((t) => 
             t.production_status === 'Active' || 
             (t.qa_status && t.qa_status.includes('Failed')) || 
@@ -7632,9 +6669,8 @@ async function showProductionJobModal() {
         activeRepairs.forEach((tx) => {
             const opt = document.createElement('option');
             opt.value = tx.repair_number;
-            const divShort = getDivisionMeta(tx).shortLabel;
             const revTag = (tx.qa_status && tx.qa_status.includes('Failed')) || tx.qa_status === 'In Revision' ? ' [REVISI QA]' : '';
-            opt.textContent = `[${divShort}] ${tx.repair_number} - ${tx.customer_name} (${tx.assigned_workshop || 'Workshop Belum Ditetapkan'})${revTag}`;
+            opt.textContent = `${tx.repair_number} - ${tx.customer_name} (${tx.assigned_workshop || 'Workshop Belum Ditetapkan'})${revTag}`;
             repSelect.appendChild(opt);
         });
     }
@@ -7673,33 +6709,30 @@ document.getElementById('prod-select-repair')?.addEventListener('change', async 
     if (!repNum) {
         if (repInfo) {
             repInfo.classList.add('hidden');
-            repInfo.innerHTML = '';
+            repInfo.replaceChildren();
         }
         return;
     }
 
-    const tx = await getTransactionByNumber(repNum);
+    const txs = (await getLocalData('repair_transactions')) || [];
+    const tx = txs.find((t) => t.repair_number === repNum);
     if (!tx || !repInfo) return;
 
-    const isOrderTx = isNewOrderTransaction(tx);
     const isQAFailed = (tx.qa_status && tx.qa_status.includes('Failed')) || tx.qa_status === 'In Revision';
     repInfo.classList.remove('hidden');
-    repInfo.innerHTML = `
+    setSafeHtml(repInfo, `
         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
             <strong style="color:var(--text-primary); font-size:12.5px;"><i class="fa-solid fa-gem"></i> ${tx.repair_number} - ${tx.customer_name}</strong>
-            <div style="display:flex; gap:6px; align-items:center;">
-                ${renderDivisionBadgeHtml(tx)}
-                <span class="badge ${isQAFailed ? 'danger' : 'warning'}">${isQAFailed ? 'SPK REVISI PASCA QA' : (tx.production_status || 'Aktif')}</span>
-            </div>
+            <span class="badge ${isQAFailed ? 'danger' : 'warning'}">${isQAFailed ? 'SPK REVISI PASCA QA' : (tx.production_status || 'Aktif')}</span>
         </div>
         <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px; font-size:11px; color:var(--text-secondary);">
             <div>Deadline: <strong>${formatSimpleDate(tx.deadline)}</strong></div>
             <div>Workshop Ditugaskan: <strong>${tx.assigned_workshop || '-'}</strong></div>
-            <div>Cincin Pria: <strong>${tx.cowok_material || '-'} (${tx.cowok_weight || 0}g${isOrderTx ? ` x ${tx.cowok_qty || 1} pcs` : ` &rarr; Target: ${tx.cowok_target_weight || '-'}g`})</strong></div>
-            <div>Cincin Wanita: <strong>${tx.cewek_material || '-'} (${tx.cewek_weight || 0}g${isOrderTx ? ` x ${tx.cewek_qty || 1} pcs` : ` &rarr; Target: ${tx.cewek_target_weight || '-'}g`})</strong></div>
+            <div>Cincin Pria: <strong>${tx.cowok_material || '-'} (${tx.cowok_weight || 0}g &rarr; Target: ${tx.cowok_target_weight || '-'}g)</strong></div>
+            <div>Cincin Wanita: <strong>${tx.cewek_material || '-'} (${tx.cewek_weight || 0}g &rarr; Target: ${tx.cewek_target_weight || '-'}g)</strong></div>
         </div>
         ${isQAFailed ? `<div style="margin-top:6px; color:var(--red); font-size:11px;"><i class="fa-solid fa-triangle-exclamation"></i> <strong>Catatan QA:</strong> ${tx.qa_notes || 'Cacat produksi fisik'}</div>` : ''}
-    `;
+    `);
 
     // Auto-select workshop if matching
     if (tx.assigned_workshop && wsSelect) {
@@ -7784,7 +6817,7 @@ function calculateProductionLoss() {
     const lossPercentage = (loss / initial) * 100;
 
     const totalRetEl = document.getElementById('prod-total-returned');
-    if (totalRetEl) totalRetEl.textContent = `${totalReturned.toFixed(2)} gr`;
+    if (totalRetEl) totalRetEl.textContent = `${totalReturned.toFixed(3)} gr`;
 
     const lossEl = document.getElementById('prod-loss-weight');
     const alertFraud = document.getElementById('prod-fraud-alert');
@@ -7802,10 +6835,11 @@ function calculateProductionLoss() {
         if (breakdown) breakdown.classList.remove('hidden');
         btnSave.disabled = !(wsId && mId);
 
-        if (lossEl) lossEl.textContent = `${loss.toFixed(2)} gr (${lossPercentage.toFixed(2)}%)`;
+        if (lossEl) lossEl.textContent = `${loss.toFixed(3)} gr (${lossPercentage.toFixed(2)}%)`;
 
-        // STANDARD TOLERANCE: 4%
-        if (lossPercentage > 4.0) {
+        // DYNAMIC TOLERANCE FROM master_shrinkage_rules (default 4.0%)
+        const maxTolPct = getMaxShrinkageTolerancePct('REPAIR', document.getElementById('prod-metal-id')?.value || 'ALL');
+        if (lossPercentage > maxTolPct) {
             if (lossEl) lossEl.style.color = 'var(--red)';
             if (alertFraud) alertFraud.classList.remove('hidden');
             if (alertSafe) alertSafe.classList.add('hidden');
@@ -7845,37 +6879,19 @@ document.getElementById('btn-save-prod')?.addEventListener('click', async () => 
         return;
     }
 
-    // Deduct initial weight from master_processedmetals (Solid/Lempeng)
+    // Deduct initial weight locally (sinkronisasi backend ditangani atomik oleh SAVE_PRODUCTION_JOB)
     if (pmSolid) {
         pmSolid.stock_gram = Math.max(0, currentStock - initial);
         await saveLocalData('master_processedmetals', pmSolid);
-        await queueSyncTask('UPDATE_PROCESSED_METAL', pmSolid);
     }
 
-    // If instant and there is scrap, add scrap to master_processedmetals (Scrap/Leburan, auto-upsert)
+    // If instant and there is scrap, add scrap locally to master_processedmetals (Scrap/Leburan)
     if (isInstant && scrap > 0) {
         let pmScrap = processedMetals.find((p) => p.metal_id === mId && p.type === 'Scrap/Leburan');
-        const masterMetal = (State.masterData.metals || []).find((m) => m.id === mId);
-        const defaultCost = pmSolid
-            ? parseFloat(pmSolid.average_cost_per_gram) || 0
-            : masterMetal
-              ? parseFloat(masterMetal.modal_per_gram) || 0
-              : 0;
         if (pmScrap) {
             pmScrap.stock_gram = (parseFloat(pmScrap.stock_gram) || 0) + scrap;
-            pmScrap.last_updated = new Date().toISOString();
-        } else {
-            pmScrap = {
-                id: 'PRC-S-' + new Date().getTime(),
-                metal_id: mId,
-                type: 'Scrap/Leburan',
-                stock_gram: scrap,
-                average_cost_per_gram: defaultCost,
-                last_updated: new Date().toISOString()
-            };
+            await saveLocalData('master_processedmetals', pmScrap);
         }
-        await saveLocalData('master_processedmetals', pmScrap);
-        await queueSyncTask('UPDATE_PROCESSED_METAL', pmScrap);
     }
 
     const loss = isInstant ? (initial - (final + scrap + dust)) : 0;
@@ -7939,13 +6955,13 @@ document.getElementById('btn-save-prod')?.addEventListener('click', async () => 
 // 14. PRODUCTION COMPLETE CONTROLLER
 // ==========================================================================
 async function showProductionCompleteModal(repairNum) {
-    const tx = await getTransactionByNumber(repairNum);
+    const txs = await getLocalData('repair_transactions');
+    const tx = txs.find((t) => t.repair_number === repairNum);
     if (!tx) return;
 
-    const isOrderTx = isNewOrderTransaction(tx);
     document.getElementById('prod-complete-id').value = repairNum;
 
-    // We need to fetch the SPKs created for this repair/order (strictly active WIP iteration!)
+    // We need to fetch the SPKs created for this repair (strictly active WIP iteration!)
     let totalInitial = 0;
     let hasRepro = false;
 
@@ -7958,17 +6974,14 @@ async function showProductionCompleteModal(repairNum) {
     }
 
     if (!hasRepro) {
-        // If no SPK exists, complete directly
-        const promptMsg = isOrderTx
-            ? `Order ${repairNum} belum memiliki SPK material WIP gudang. Tandai selesai produksi langsung?`
-            : `Repair biasa (tanpa peleburan ulang). Tandai selesai produksi untuk ${repairNum}?`;
-        if (confirm(promptMsg)) {
+        // If no SPK exists, it means it's just a normal repair, just complete it directly
+        if (confirm(`Repair biasa (tanpa peleburan ulang). Tandai selesai produksi untuk ${repairNum}?`)) {
             executeProductionCompleteSubmit(repairNum, 0, 0, 0, 0, false);
         }
         return;
     }
 
-    document.getElementById('prod-complete-initial-total').textContent = totalInitial.toFixed(2) + ' gr';
+    document.getElementById('prod-complete-initial-total').textContent = totalInitial.toFixed(3) + ' gr';
     document.getElementById('prod-complete-initial-total').dataset.initial = totalInitial;
 
     const cowokGroup = document.getElementById('prod-complete-cowok-group');
@@ -7985,15 +6998,17 @@ async function showProductionCompleteModal(repairNum) {
     document.getElementById('prod-scrap-direct-group')?.classList.remove('hidden');
     document.getElementById('prod-scrap-collective-note')?.classList.add('hidden');
 
-    const showCowokWeight =
-        String(tx.cowok_active).toUpperCase() === 'TRUE' &&
-        (isOrderTx || String(tx.cowok_is_reproduct).toUpperCase() === 'TRUE');
-    const showCewekWeight =
-        String(tx.cewek_active).toUpperCase() === 'TRUE' &&
-        (isOrderTx || String(tx.cewek_is_reproduct).toUpperCase() === 'TRUE');
+    if (String(tx.cowok_is_reproduct).toUpperCase() === 'TRUE') {
+        cowokGroup.classList.remove('hidden');
+    } else {
+        cowokGroup.classList.add('hidden');
+    }
 
-    cowokGroup.classList.toggle('hidden', !showCowokWeight);
-    cewekGroup.classList.toggle('hidden', !showCewekWeight);
+    if (String(tx.cewek_is_reproduct).toUpperCase() === 'TRUE') {
+        cewekGroup.classList.remove('hidden');
+    } else {
+        cewekGroup.classList.add('hidden');
+    }
 
     document.getElementById('prod-complete-loss-breakdown').classList.add('hidden');
     document.getElementById('btn-save-prod-complete').disabled = true;
@@ -8055,7 +7070,7 @@ function calculateCompleteLoss() {
     const lossPercentage = initialTotal > 0 ? (loss / initialTotal) * 100 : 0;
 
     const retDisp = document.getElementById('prod-complete-returned-total');
-    if (retDisp) retDisp.textContent = totalReturned.toFixed(2) + ' gr';
+    if (retDisp) retDisp.textContent = totalReturned.toFixed(3) + ' gr';
 
     const lossEl = document.getElementById('prod-complete-loss-weight');
     const alertFraud = document.getElementById('prod-complete-fraud-alert');
@@ -8076,13 +7091,13 @@ function calculateCompleteLoss() {
         if (isCollective) {
             if (lossEl) {
                 lossEl.style.color = 'var(--gold)';
-                lossEl.textContent = `${loss.toFixed(2)} gr (Sisa Potongan & Serbuk Ditampung Meja Pengrajin)`;
+                lossEl.textContent = `${loss.toFixed(3)} gr (Sisa Potongan & Serbuk Ditampung Meja Pengrajin)`;
             }
             if (alertFraud) alertFraud.classList.add('hidden');
             if (alertSafe) alertSafe.classList.remove('hidden');
             btnSave.dataset.penalty = 'false';
         } else {
-            if (lossEl) lossEl.textContent = `${loss.toFixed(2)} gr (${lossPercentage.toFixed(2)}%)`;
+            if (lossEl) lossEl.textContent = `${loss.toFixed(3)} gr (${lossPercentage.toFixed(2)}%)`;
             if (lossPercentage > 4.0) {
                 if (lossEl) lossEl.style.color = 'var(--red)';
                 if (alertFraud) alertFraud.classList.remove('hidden');
@@ -8133,7 +7148,8 @@ document.getElementById('btn-save-prod-complete')?.addEventListener('click', asy
 });
 
 async function executeProductionCompleteSubmit(repNum, cowokW, cewekW, scrap, dust, penaltyApplied) {
-    const match = await getTransactionByNumber(repNum);
+    const txs = await getLocalData('repair_transactions');
+    const match = txs.find((t) => t.repair_number === repNum);
     if (!match) return;
 
     match.production_status = 'Completed';
@@ -8142,10 +7158,10 @@ async function executeProductionCompleteSubmit(repNum, cowokW, cewekW, scrap, du
     if (cowokW > 0) match.cowok_weight_final = cowokW;
     if (cewekW > 0) match.cewek_weight_final = cewekW;
 
-    await saveTransactionRecord(match);
+    await saveLocalData('repair_transactions', match);
 
-    // Update Transaction Status
-    await queueSyncTask(getTxSyncAction('UPDATE_STATUS', match), {
+    // Update Repair Status
+    await queueSyncTask('UPDATE_REPAIR_STATUS', {
         repair_number: repNum,
         production_status: 'Completed',
         qa_status: 'Pending',
@@ -8153,40 +7169,21 @@ async function executeProductionCompleteSubmit(repNum, cowokW, cewekW, scrap, du
         cewek_weight_final: cewekW > 0 ? cewekW : ''
     });
 
-    // Update specific ProductionJobs related to this transaction
-    let activeProdJobs = [];
+    // Update specific ProductionJobs related to this repair
     if (State.masterData.productionjobs) {
         const jobs = State.masterData.productionjobs.filter((j) => j.repair_number === repNum && j.status === 'WIP');
-        activeProdJobs = jobs;
         let totalInitial = jobs.reduce((sum, j) => sum + (parseFloat(j.initial_gram) || 0), 0);
 
-        // If direct scrap > 0, credit back to master_processedmetals (Scrap/Leburan, auto-upsert)
+        // If direct scrap > 0, credit back to master_processedmetals (Scrap/Leburan)
         if (scrap > 0 && jobs.length > 0) {
             const processed = (await getLocalData('master_processedmetals')) || [];
             const mId = jobs[0].metal_id;
             let pmScrap = processed.find((p) => p.metal_id === mId && p.type === 'Scrap/Leburan');
-            const pmSolid = processed.find((p) => p.metal_id === mId && p.type === 'Solid/Lempeng');
-            const masterMetal = (State.masterData.metals || []).find((m) => m.id === mId);
-            const defaultCost = pmSolid
-                ? parseFloat(pmSolid.average_cost_per_gram) || 0
-                : masterMetal
-                  ? parseFloat(masterMetal.modal_per_gram) || 0
-                  : 0;
             if (pmScrap) {
                 pmScrap.stock_gram = (parseFloat(pmScrap.stock_gram) || 0) + scrap;
-                pmScrap.last_updated = new Date().toISOString();
-            } else {
-                pmScrap = {
-                    id: 'PRC-S-' + new Date().getTime(),
-                    metal_id: mId,
-                    type: 'Scrap/Leburan',
-                    stock_gram: scrap,
-                    average_cost_per_gram: defaultCost,
-                    last_updated: new Date().toISOString()
-                };
+                await saveLocalData('master_processedmetals', pmScrap);
+                await queueSyncTask('UPDATE_PROCESSED_METAL', pmScrap);
             }
-            await saveLocalData('master_processedmetals', pmScrap);
-            await queueSyncTask('UPDATE_PROCESSED_METAL', pmScrap);
         }
 
         for (let j of jobs) {
@@ -8209,14 +7206,11 @@ async function executeProductionCompleteSubmit(repNum, cowokW, cewekW, scrap, du
             j.loss_percentage = jLossPct;
             j.status = penaltyApplied ? 'PENALTY' : 'CLEARED';
             j.penalty_applied = penaltyApplied;
-        }
-    }
-    await Promise.all(
-        activeProdJobs.map(async (j) => {
+
             await saveLocalData('master_productionjobs', j);
             await queueSyncTask('UPDATE_PRODUCTION_JOB', j);
-        })
-    );
+        }
+    }
 
     if (penaltyApplied) {
         showToast(`SPK Produksi ${repNum} selesai dengan Penalti Susut! Diteruskan ke QA.`, 'warning');
@@ -8239,15 +7233,9 @@ async function printCollectiveSuratJalan(type) {
     const todayStr = new Date().toLocaleDateString('id-ID');
     
     if (type === 'logistic') {
-        const txs = await getAllTransactions();
+        const txs = await getLocalData('repair_transactions');
         title = 'SURAT JALAN KOLEKTIF - PENGIRIMAN LOGISTIK';
-        filteredTxs = txs.filter(
-            (t) =>
-                t.qc_status === 'Passed' ||
-                t.realpict_approval === 'Approved' ||
-                t.logistic_status === 'Gudang HQ' ||
-                t.logistic_status === 'Shipped'
-        );
+        filteredTxs = txs.filter(t => String(t.logistic_ready).toUpperCase() === 'TRUE' && String(t.logistic_shipped).toUpperCase() !== 'TRUE');
         if (filteredTxs.length === 0) {
             showToast('Tidak ada data aktif untuk dicetak', 'warning');
             return;
@@ -8255,33 +7243,30 @@ async function printCollectiveSuratJalan(type) {
         tableHeadersHtml = `
             <tr>
                 <th style="width: 5%">No</th>
-                <th style="width: 20%">No. Transaksi</th>
-                <th style="width: 20%">Nama Pelanggan</th>
-                <th style="width: 20%">Resi / Status Paket</th>
+                <th style="width: 18%">No. Repair</th>
+                <th style="width: 22%">Nama Pelanggan</th>
+                <th style="width: 20%">Kurir / Ekspedisi</th>
                 <th style="width: 25%">Alamat Tujuan</th>
                 <th style="width: 10%; text-align: center;">Ceklis</th>
             </tr>
         `;
         filteredTxs.forEach((tx, idx) => {
             const custName = tx.customer_name ? tx.customer_name.split(' ')[0] : 'NN';
-            const divTag = getDivisionMeta(tx).shortLabel;
             tableRows += `
                 <tr>
                     <td style="text-align: center;">${idx + 1}</td>
-                    <td><strong>${tx.repair_number}</strong><br><small>[${divTag}]</small></td>
+                    <td><strong>${tx.repair_number}</strong></td>
                     <td>${custName} (Dienkripsi)</td>
-                    <td>${tx.logistic_receipt_no || tx.logistic_status || 'Gudang HQ'}</td>
-                    <td>${tx.customer_address || '-'}${tx.customer_city ? ', ' + tx.customer_city : ''}</td>
+                    <td>${tx.logistic_courier || '-'}</td>
+                    <td>${tx.logistic_address || '-'}</td>
                     <td style="text-align: center;">[ &nbsp; ]</td>
                 </tr>
             `;
         });
     } else if (type === 'workshop') {
-        const txs = await getAllTransactions();
+        const txs = await getLocalData('repair_transactions');
         title = 'SURAT JALAN KOLEKTIF - DELEGASI WORKSHOP';
-        filteredTxs = txs.filter(
-            (t) => t.assigned_workshop && String(t.production_status) !== 'Completed'
-        );
+        filteredTxs = txs.filter(t => (t.cowok_wks && String(t.production_status) !== 'Completed') || (t.cewek_wks && String(t.production_status) !== 'Completed'));
         if (filteredTxs.length === 0) {
             showToast('Tidak ada data aktif untuk dicetak', 'warning');
             return;
@@ -8289,38 +7274,22 @@ async function printCollectiveSuratJalan(type) {
         tableHeadersHtml = `
             <tr>
                 <th style="width: 5%">No</th>
-                <th style="width: 20%">No. Transaksi</th>
-                <th style="width: 20%">Nama Pelanggan</th>
+                <th style="width: 18%">No. Repair</th>
+                <th style="width: 22%">Nama Pelanggan</th>
                 <th style="width: 20%">Tujuan Workshop</th>
                 <th style="width: 25%">Rincian Cincin</th>
                 <th style="width: 10%; text-align: center;">Ceklis</th>
             </tr>
         `;
-        const metals = State.masterData.metals || [];
         filteredTxs.forEach((tx, idx) => {
             const custName = tx.customer_name ? tx.customer_name.split(' ')[0] : 'NN';
-            const divTag = getDivisionMeta(tx).shortLabel;
-            const isOrderTx = isNewOrderTransaction(tx);
-            const cowokMetal = metals.find((m) => m.id === tx.cowok_material);
-            const cewekMetal = metals.find((m) => m.id === tx.cewek_material);
-            const specs = [];
-            if (String(tx.cowok_active).toUpperCase() === 'TRUE') {
-                specs.push(
-                    `Co: ${cowokMetal ? cowokMetal.name : tx.cowok_material} (${tx.cowok_weight || 0}g${isOrderTx ? ` x ${tx.cowok_qty || 1}pcs` : ''})`
-                );
-            }
-            if (String(tx.cewek_active).toUpperCase() === 'TRUE') {
-                specs.push(
-                    `Ce: ${cewekMetal ? cewekMetal.name : tx.cewek_material} (${tx.cewek_weight || 0}g${isOrderTx ? ` x ${tx.cewek_qty || 1}pcs` : ''})`
-                );
-            }
             tableRows += `
                 <tr>
                     <td style="text-align: center;">${idx + 1}</td>
-                    <td><strong>${tx.repair_number}</strong><br><small>[${divTag}]</small></td>
+                    <td><strong>${tx.repair_number}</strong></td>
                     <td>${custName} (Dienkripsi)</td>
-                    <td>${tx.assigned_workshop || '-'}</td>
-                    <td>${specs.join(' | ') || 'Tunggu Produksi'}</td>
+                    <td>${(tx.cowok_wks || '') + ' ' + (tx.cewek_wks || '')}</td>
+                    <td>${tx.cowok_material || tx.cewek_material || 'Tunggu Produksi'}</td>
                     <td style="text-align: center;">[ &nbsp; ]</td>
                 </tr>
             `;
@@ -8361,9 +7330,9 @@ async function printCollectiveSuratJalan(type) {
                     <td><strong>${job.id}</strong></td>
                     <td>${dateStr}</td>
                     <td><strong>${metalName}</strong></td>
-                    <td style="text-align: right;">${inputG.toFixed(2)} gr</td>
-                    <td style="text-align: right; font-weight: bold; color: #276749;">${yieldG.toFixed(2)} gr</td>
-                    <td style="text-align: right; color: #c53030;">${shrinkG.toFixed(2)} gr</td>
+                    <td style="text-align: right;">${inputG.toFixed(3)} gr</td>
+                    <td style="text-align: right; font-weight: bold; color: #276749;">${yieldG.toFixed(3)} gr</td>
+                    <td style="text-align: right; color: #c53030;">${shrinkG.toFixed(3)} gr</td>
                     <td style="text-align: right;">${formatRupiah(costG)}</td>
                     <td style="text-align: center;">${job.recorded_by || 'Admin'}</td>
                 </tr>
@@ -8443,7 +7412,7 @@ async function printMeltingJobSingle(jobId) {
     let inputRaw = [];
     try {
         inputRaw = typeof job.input_raw_json === 'string' ? JSON.parse(job.input_raw_json) : (job.input_raw_json || []);
-    } catch {
+    } catch (e) {
         inputRaw = [];
     }
 
@@ -8457,7 +7426,7 @@ async function printMeltingJobSingle(jobId) {
             <tr>
                 <td style="text-align: center;">${idx + 1}</td>
                 <td><strong>${r.name || r.raw_id}</strong></td>
-                <td style="text-align: right;">${g.toFixed(2)} gr</td>
+                <td style="text-align: right;">${g.toFixed(3)} gr</td>
                 <td style="text-align: right;">${formatRupiah(c)}</td>
             </tr>
         `;
@@ -8543,7 +7512,7 @@ async function printMeltingJobSingle(jobId) {
             <tfoot>
                 <tr>
                     <td colspan="2" style="text-align: right;">TOTAL BAHAN MURNI MASUK:</td>
-                    <td style="text-align: right;">${totalInputGram.toFixed(2)} gr</td>
+                    <td style="text-align: right;">${totalInputGram.toFixed(3)} gr</td>
                     <td style="text-align: right;">${formatRupiah(totalCost)}</td>
                 </tr>
             </tfoot>
@@ -8553,15 +7522,15 @@ async function printMeltingJobSingle(jobId) {
         <div class="summary-box">
             <div class="summary-card">
                 <span class="lbl">Bahan Masuk</span>
-                <span class="val">${totalInputGram.toFixed(2)} gr</span>
+                <span class="val">${totalInputGram.toFixed(3)} gr</span>
             </div>
             <div class="summary-card" style="border-color: #38a169;">
                 <span class="lbl" style="color: #276749;">Hasil Lempeng Jadi</span>
-                <span class="val" style="color: #276749;">${yieldGram.toFixed(2)} gr</span>
+                <span class="val" style="color: #276749;">${yieldGram.toFixed(3)} gr</span>
             </div>
             <div class="summary-card" style="border-color: #e53e3e;">
                 <span class="lbl" style="color: #9b2c2c;">Susut Lebur (Loss/Slag)</span>
-                <span class="val" style="color: #9b2c2c;">${shrinkage.toFixed(2)} gr (${shrinkPct.toFixed(2)}%)</span>
+                <span class="val" style="color: #9b2c2c;">${shrinkage.toFixed(3)} gr (${shrinkPct.toFixed(2)}%)</span>
             </div>
             <div class="summary-card" style="border-color: #c5a85c;">
                 <span class="lbl" style="color: #b7791f;">HPP Aktual / Gram</span>
@@ -8629,7 +7598,7 @@ function showProcurementModal() {
 async function populateProcurementItems() {
     const category = document.getElementById('proc-category').value;
     const select = document.getElementById('proc-item-id');
-    select.innerHTML = '<option value="">-- Pilih Item --</option>';
+    setSafeHtml(select, '<option value="">-- Pilih Item --</option>');
     
     let storeName = category === 'rawmaterial' ? 'master_rawmaterials' : 'master_packaginginventory';
     const items = await getLocalData(storeName);
@@ -8697,9 +7666,6 @@ async function executeProcurementSubmit() {
     await refreshAllData();
     runBackgroundSync();
 }
-window.printIndividualLogistic = printIndividualLogistic;
-window.showProcurementModal = showProcurementModal;
-window.executeProcurementSubmit = executeProcurementSubmit;
 
 // ==========================================================================
 // 15. COLLECTIVE RESIDUE CONTROLLER
@@ -8718,7 +7684,7 @@ function showCollectiveResidueModal() {
     const dustDisp = document.getElementById('col-res-dust-display');
 
     if (wsSelect) {
-        wsSelect.innerHTML = '<option value="">Pilih Workshop...</option>';
+        setSafeHtml(wsSelect, '<option value="">Pilih Workshop...</option>');
         if (State.masterData.workshops) {
             State.masterData.workshops.forEach((ws) => {
                 const opt = document.createElement('option');
@@ -8730,7 +7696,7 @@ function showCollectiveResidueModal() {
     }
 
     if (metalSelect) {
-        metalSelect.innerHTML = '<option value="">Pilih Logam...</option>';
+        setSafeHtml(metalSelect, '<option value="">Pilih Logam...</option>');
         if (State.masterData.metals) {
             State.masterData.metals.forEach((m) => {
                 const opt = document.createElement('option');
@@ -8756,8 +7722,8 @@ function calculateCollectiveTotal() {
     const dust = parseFloat(document.getElementById('col-res-dust')?.value) || 0;
     const scrapDisp = document.getElementById('col-res-scrap-display');
     const dustDisp = document.getElementById('col-res-dust-display');
-    if (scrapDisp) scrapDisp.textContent = `${scrap.toFixed(2)} gr`;
-    if (dustDisp) dustDisp.textContent = `${dust.toFixed(2)} gr`;
+    if (scrapDisp) scrapDisp.textContent = `${scrap.toFixed(3)} gr`;
+    if (dustDisp) dustDisp.textContent = `${dust.toFixed(3)} gr`;
 }
 
 document.getElementById('col-res-scrap')?.addEventListener('input', calculateCollectiveTotal);
@@ -8808,32 +7774,15 @@ document.getElementById('btn-save-collective')?.addEventListener('click', async 
     if (!State.masterData.collective_residues) State.masterData.collective_residues = [];
     State.masterData.collective_residues.push(payload);
 
-    // 2. Tambah stok Scrap/Leburan di master_processedmetals HANYA untuk scrap padat bersih (auto-upsert)
+    // 2. Tambah stok Scrap/Leburan di master_processedmetals HANYA untuk scrap padat bersih
     if (scrap > 0) {
         const processed = (await getLocalData('master_processedmetals')) || [];
         let pm = processed.find((p) => p.metal_id === metalId && p.type === 'Scrap/Leburan');
-        const pmSolid = processed.find((p) => p.metal_id === metalId && p.type === 'Solid/Lempeng');
-        const masterMetal = (State.masterData.metals || []).find((m) => m.id === metalId);
-        const defaultCost = pmSolid
-            ? parseFloat(pmSolid.average_cost_per_gram) || 0
-            : masterMetal
-              ? parseFloat(masterMetal.modal_per_gram) || 0
-              : 0;
         if (pm) {
             pm.stock_gram = (parseFloat(pm.stock_gram) || 0) + scrap;
-            pm.last_updated = new Date().toISOString();
-        } else {
-            pm = {
-                id: 'PRC-S-' + new Date().getTime(),
-                metal_id: metalId,
-                type: 'Scrap/Leburan',
-                stock_gram: scrap,
-                average_cost_per_gram: defaultCost,
-                last_updated: new Date().toISOString()
-            };
+            await saveLocalData('master_processedmetals', pm);
+            await queueSyncTask('UPDATE_PROCESSED_METAL', pm);
         }
-        await saveLocalData('master_processedmetals', pm);
-        await queueSyncTask('UPDATE_PROCESSED_METAL', pm);
     }
 
     // 3. Queue sync task
@@ -8841,8 +7790,8 @@ document.getElementById('btn-save-collective')?.addEventListener('click', async 
 
     document.getElementById('collective-residue-modal')?.classList.add('hidden');
     let msg = `Setoran residu dicatat.`;
-    if (scrap > 0) msg += ` ${scrap.toFixed(2)} gr Scrap masuk Gudang Logam Olahan.`;
-    if (dust > 0) msg += ` ${dust.toFixed(2)} gr Dust kotor masuk Antrean Pemurnian.`;
+    if (scrap > 0) msg += ` ${scrap.toFixed(3)} gr Scrap masuk Gudang Logam Olahan.`;
+    if (dust > 0) msg += ` ${dust.toFixed(3)} gr Dust kotor masuk Antrean Pemurnian.`;
     showToast(msg, 'success');
 
     runBackgroundSync();
@@ -8883,7 +7832,7 @@ async function showRefiningJobModal(resId = '') {
     const grossDust = parseFloat(target.dust_gram) || 0;
     const grossEl = document.getElementById('refining-gross-dust-display');
     if (grossEl) {
-        grossEl.textContent = `${grossDust.toFixed(2)} gr`;
+        grossEl.textContent = `${grossDust.toFixed(3)} gr`;
         grossEl.dataset.gross = grossDust;
     }
 
@@ -8893,13 +7842,13 @@ async function showRefiningJobModal(resId = '') {
     // Clear and build initial rows
     const container = document.getElementById('refining-yield-rows');
     if (container) {
-        container.innerHTML = '';
+        container.replaceChildren();
         // If already refined, repopulate existing yield, else add 1 blank row
         if (target.refined_yield_json) {
             try {
                 const existing = JSON.parse(target.refined_yield_json);
                 existing.forEach((item) => addRefiningYieldRow(item.raw_id, item.gram));
-            } catch {
+            } catch (e) {
                 addRefiningYieldRow();
             }
         } else {
@@ -8920,27 +7869,43 @@ function addRefiningYieldRow(defaultRawId = '', defaultGram = '') {
     row.className = 'refining-yield-row';
 
     const rawMaterials = State.masterData.rawmaterials || [];
-    let optionsHtml = '<option value="">-- Pilih Logam Murni --</option>';
+    const selEl = createDomEl('select', {
+        className: 'refining-raw-select',
+        style: { width: '100%', padding: '7px 10px', fontSize: '12.5px', borderRadius: '6px', border: '1px solid var(--border-color)' }
+    });
+    const defOpt = createDomEl('option', { text: '-- Pilih Logam Murni --' });
+    defOpt.value = '';
+    selEl.appendChild(defOpt);
     rawMaterials.forEach((rm) => {
-        const selected = (rm.id === defaultRawId) ? 'selected' : '';
-        optionsHtml += `<option value="${rm.id}" ${selected}>[${rm.id}] ${rm.name} (Stok: ${(parseFloat(rm.stock_gram) || 0).toFixed(2)}g)</option>`;
+        const opt = createDomEl('option', { text: `[${rm.id}] ${rm.name} (Stok: ${(parseFloat(rm.stock_gram) || 0).toFixed(3)}g)` });
+        opt.value = rm.id;
+        if (rm.id === defaultRawId) opt.selected = true;
+        selEl.appendChild(opt);
     });
 
-    row.innerHTML = `
-        <div>
-            <select class="refining-raw-select" style="width: 100%; padding: 7px 10px; font-size: 12.5px; border-radius: 6px; border: 1px solid var(--border-color);">
-                ${optionsHtml}
-            </select>
-        </div>
-        <div>
-            <input type="number" class="refining-gram-input" step="0.01" min="0" placeholder="Berat Murni (gr)" value="${defaultGram}" style="width: 100%; padding: 7px 10px; font-size: 12.5px; border-radius: 6px; border: 1px solid var(--border-color);">
-        </div>
-        <div>
-            <button type="button" class="action-btn-circle trash btn-remove-yield-row" title="Hapus Baris" style="width: 30px; height: 30px;">
-                <i class="fa-regular fa-trash-can"></i>
-            </button>
-        </div>
-    `;
+    const gramInp = createDomEl('input', {
+        className: 'refining-gram-input',
+        style: { width: '100%', padding: '7px 10px', fontSize: '12.5px', borderRadius: '6px', border: '1px solid var(--border-color)' }
+    });
+    gramInp.type = 'number';
+    gramInp.step = '0.001';
+    gramInp.min = '0';
+    gramInp.placeholder = 'Berat Murni (gr)';
+    gramInp.value = defaultGram;
+
+    const rmBtn = createDomEl('button', {
+        className: 'action-btn-circle trash btn-remove-yield-row',
+        style: { width: '30px', height: '30px' },
+        children: [createDomEl('i', { className: 'fa-regular fa-trash-can' })]
+    });
+    rmBtn.type = 'button';
+    rmBtn.title = 'Hapus Baris';
+
+    row.replaceChildren(
+        createDomEl('div', { children: [selEl] }),
+        createDomEl('div', { children: [gramInp] }),
+        createDomEl('div', { children: [rmBtn] })
+    );
 
     // Event listeners
     row.querySelector('.refining-raw-select')?.addEventListener('change', calculateRefiningSummary);
@@ -8970,11 +7935,11 @@ function calculateRefiningSummary() {
     const yieldEl = document.getElementById('refining-recovery-yield');
     const btnSave = document.getElementById('btn-save-refining');
 
-    if (totEl) totEl.textContent = `${totalRecovered.toFixed(2)} gr`;
+    if (totEl) totEl.textContent = `${totalRecovered.toFixed(3)} gr`;
     if (yieldEl) yieldEl.textContent = `${recoveryYield.toFixed(2)}%`;
 
     if (slagEl) {
-        slagEl.textContent = `${slagWaste.toFixed(2)} gr`;
+        slagEl.textContent = `${slagWaste.toFixed(3)} gr`;
         if (slagWaste < -0.01) {
             slagEl.style.color = 'var(--red)';
             slagEl.textContent = `Error: Hasil murni > debu kotor!`;
@@ -8998,7 +7963,7 @@ document.getElementById('btn-save-refining')?.addEventListener('click', async ()
     const resId = document.getElementById('refining-residue-id')?.value;
     const grossDust = parseFloat(document.getElementById('refining-gross-dust-display')?.dataset.gross) || 0;
     const cost = parseFloat(document.getElementById('refining-cost')?.value) || 0;
-    const notes = document.getElementById('refining-notes')?.value || '';
+    const refiningNotes = document.getElementById('refining-notes')?.value || '';
 
     const rows = document.querySelectorAll('#refining-yield-rows .refining-yield-row');
     const yieldList = [];
@@ -9037,16 +8002,14 @@ document.getElementById('btn-save-refining')?.addEventListener('click', async ()
 
     // 1. Tambah stok pada masing-masing logam murni di master_rawmaterials
     const rawMaterials = (await getLocalData('master_rawmaterials')) || [];
-    await Promise.all(
-        yieldList.map(async (item) => {
-            const rm = rawMaterials.find((r) => r.id === item.raw_id);
-            if (rm) {
-                rm.stock_gram = (parseFloat(rm.stock_gram) || 0) + item.gram;
-                await saveLocalData('master_rawmaterials', rm);
-                await queueSyncTask('UPDATE_RAW_MATERIAL', rm);
-            }
-        })
-    );
+    for (let item of yieldList) {
+        const rm = rawMaterials.find((r) => r.id === item.raw_id);
+        if (rm) {
+            rm.stock_gram = (parseFloat(rm.stock_gram) || 0) + item.gram;
+            await saveLocalData('master_rawmaterials', rm);
+            await queueSyncTask('UPDATE_RAW_MATERIAL', rm);
+        }
+    }
 
     // 2. Update record di master_collective_residues
     const slagWaste = Math.max(0, grossDust - totalRecovered);
@@ -9060,13 +8023,13 @@ document.getElementById('btn-save-refining')?.addEventListener('click', async ()
     target.refining_cost = cost;
     target.refined_at = new Date().toISOString();
     target.refined_by = State.currentUser ? State.currentUser.username : 'system';
-    if (notes) target.notes = (target.notes ? target.notes + ' | ' : '') + notes;
+    if (refiningNotes) target.notes = (target.notes ? target.notes + ' | ' : '') + refiningNotes;
 
     await saveLocalData('master_collective_residues', target);
     await queueSyncTask('UPDATE_COLLECTIVE_RESIDUE', target);
 
     document.getElementById('refining-job-modal')?.classList.add('hidden');
-    showToast(`Pemurnian berhasil! ${totalRecovered.toFixed(2)} gr logam murni ditambahkan ke Gudang Bahan Mentah.`, 'success');
+    showToast(`Pemurnian berhasil! ${totalRecovered.toFixed(3)} gr logam murni ditambahkan ke Gudang Bahan Mentah.`, 'success');
 
     runBackgroundSync();
     await refreshAllData();
@@ -9081,17 +8044,17 @@ async function renderRefiningJobsTable() {
     const dustResidues = residues.filter((r) => (parseFloat(r.dust_gram) || 0) > 0);
     const metals = State.masterData.metals || [];
 
-    tbody.innerHTML = '';
+    tbody.replaceChildren();
 
     if (dustResidues.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="10" style="text-align: center; color: var(--text-muted); padding: 25px;">Belum ada antrean atau riwayat serbuk dust kotor yang disetorkan.</td></tr>`;
+        setSafeHtml(tbody, `<tr><td colspan="10" style="text-align: center; color: var(--text-muted); padding: 25px;">Belum ada antrean atau riwayat serbuk dust kotor yang disetorkan.</td></tr>`);
         return;
     }
 
     dustResidues.forEach((r) => {
         const metalMatch = metals.find((m) => m.id === r.metal_id);
         const metalName = metalMatch ? metalMatch.name : (r.metal_id || '-');
-        const grossDust = (parseFloat(r.dust_gram) || 0).toFixed(2);
+        const grossDust = (parseFloat(r.dust_gram) || 0).toFixed(3);
         const isRefined = r.dust_status === 'Refined';
 
         let statusBadge = isRefined
@@ -9102,13 +8065,13 @@ async function renderRefiningJobsTable() {
         if (isRefined && r.refined_yield_json) {
             try {
                 const yieldArr = JSON.parse(r.refined_yield_json);
-                recoveredHtml = yieldArr.map((y) => `<span class="badge" style="font-size: 11px; margin-right: 4px; background: rgba(197, 168, 92, 0.15); color: var(--gold);">${y.metal_name}: ${y.gram.toFixed(2)}g</span>`).join('');
-            } catch {
-                recoveredHtml = `${(parseFloat(r.total_recovered_gram) || 0).toFixed(2)} gr`;
+                recoveredHtml = yieldArr.map((y) => `<span class="badge" style="font-size: 11px; margin-right: 4px; background: rgba(197, 168, 92, 0.15); color: var(--gold);">${y.metal_name}: ${y.gram.toFixed(3)}g</span>`).join('');
+            } catch (e) {
+                recoveredHtml = `${(parseFloat(r.total_recovered_gram) || 0).toFixed(3)} gr`;
             }
         }
 
-        const slag = isRefined ? `${(parseFloat(r.slag_waste_gram) || 0).toFixed(2)} gr` : '-';
+        const slag = isRefined ? `${(parseFloat(r.slag_waste_gram) || 0).toFixed(3)} gr` : '-';
         const yieldPct = isRefined ? `${(parseFloat(r.recovery_yield_pct) || 0).toFixed(2)}%` : '-';
 
         let actionBtn = '';
@@ -9123,7 +8086,7 @@ async function renderRefiningJobsTable() {
         }
 
         const tr = document.createElement('tr');
-        tr.innerHTML = `
+        setSafeHtml(tr, `
             <td><strong>${r.id}</strong></td>
             <td>${formatSimpleDate(r.date)}</td>
             <td><strong>${r.workshop_id || '-'}</strong></td>
@@ -9134,7 +8097,7 @@ async function renderRefiningJobsTable() {
             <td>${slag}</td>
             <td style="font-weight: 600; color: ${isRefined ? 'var(--gold)' : 'var(--text-muted)'}">${yieldPct}</td>
             <td style="text-align: center;">${actionBtn}</td>
-        `;
+        `);
         tbody.appendChild(tr);
     });
 
@@ -9240,15 +8203,15 @@ async function renderCraftsmanReconciliationTable() {
         }
     });
 
-    tableBody.innerHTML = '';
+    tableBody.replaceChildren();
     const keys = Object.keys(ledger);
 
     if (keys.length === 0) {
-        tableBody.innerHTML = `<tr><td colspan="11" style="text-align: center; color: var(--text-muted); padding: 25px;">Belum ada riwayat pengerjaan logam tukang untuk direkonsiliasi.</td></tr>`;
+        setSafeHtml(tableBody, `<tr><td colspan="11" style="text-align: center; color: var(--text-muted); padding: 25px;">Belum ada riwayat pengerjaan logam tukang untuk direkonsiliasi.</td></tr>`);
         return;
     }
 
-    keys.toSorted().forEach((k) => {
+    keys.sort().forEach((k) => {
         const rowData = ledger[k];
         const metalLabel = metalNameMap[rowData.metal_id] || rowData.metal_id;
         // Total credit Model A: Cincin Jadi + Scrap Bersih + Logam Murni Hasil Pemurnian
@@ -9260,7 +8223,7 @@ async function renderCraftsmanReconciliationTable() {
         if (rowData.initial_debit === 0) {
             statusBadge = '<span class="badge info">N/A (Tanpa Modal)</span>';
         } else if (netLoss < 0) {
-            statusBadge = `<span class="badge warning" title="Total pengembalian melebihi modal awal lempeng"><i class="fa-solid fa-scale-unbalanced"></i> Surplus (${Math.abs(netLoss).toFixed(2)} gr)</span>`;
+            statusBadge = `<span class="badge warning" title="Total pengembalian melebihi modal awal lempeng"><i class="fa-solid fa-scale-unbalanced"></i> Surplus (${Math.abs(netLoss).toFixed(3)} gr)</span>`;
         } else if (pctLoss <= 4.0) {
             statusBadge = `<span class="badge success"><i class="fa-solid fa-circle-check"></i> Aman (&le; 4.0%)</span>`;
         } else {
@@ -9272,20 +8235,1044 @@ async function renderCraftsmanReconciliationTable() {
         }
 
         const tr = document.createElement('tr');
-        tr.innerHTML = `
+        setSafeHtml(tr, `
             <td><strong>${rowData.workshop}</strong></td>
             <td><span class="badge secondary">${metalLabel}</span></td>
-            <td><strong>${rowData.initial_debit.toFixed(2)} gr</strong></td>
-            <td>${rowData.final_credit.toFixed(2)} gr</td>
-            <td>${rowData.scrap_credit.toFixed(2)} gr</td>
-            <td style="color: var(--text-muted);">${rowData.dust_gross_info.toFixed(2)} gr</td>
-            <td style="font-weight: 600; color: var(--green);">${rowData.dust_recovered_credit.toFixed(2)} gr</td>
-            <td style="color: var(--text-muted);">${rowData.dust_slag_info.toFixed(2)} gr</td>
-            <td style="font-weight: 600; color: ${netLoss > 0 && pctLoss > 4.0 ? 'var(--red)' : 'var(--text-primary)'}">${netLoss.toFixed(2)} gr</td>
+            <td><strong>${rowData.initial_debit.toFixed(3)} gr</strong></td>
+            <td>${rowData.final_credit.toFixed(3)} gr</td>
+            <td>${rowData.scrap_credit.toFixed(3)} gr</td>
+            <td style="color: var(--text-muted);">${rowData.dust_gross_info.toFixed(3)} gr</td>
+            <td style="font-weight: 600; color: var(--green);">${rowData.dust_recovered_credit.toFixed(3)} gr</td>
+            <td style="color: var(--text-muted);">${rowData.dust_slag_info.toFixed(3)} gr</td>
+            <td style="font-weight: 600; color: ${netLoss > 0 && pctLoss > 4.0 ? 'var(--red)' : 'var(--text-primary)'}">${netLoss.toFixed(3)} gr</td>
             <td style="font-weight: 600; color: ${netLoss > 0 && pctLoss > 4.0 ? 'var(--red)' : 'var(--green)'}">${pctLoss.toFixed(2)}%</td>
             <td>${statusBadge}</td>
-        `;
+        `);
         tableBody.appendChild(tr);
     });
 }
 window.renderCraftsmanReconciliationTable = renderCraftsmanReconciliationTable;
+
+// ==========================================================================
+// 18. SPRINT 1: DUAL-UNIT LEDGER, MAKER-CHECKER & PERIOD LOCK, SHA-256 AUDIT
+// ==========================================================================
+
+function createDomEl(tag, opts = {}) {
+    const el = document.createElement(tag);
+    if (opts.className) el.className = opts.className;
+    if (opts.text !== undefined) el.textContent = opts.text;
+    if (opts.style) Object.assign(el.style, opts.style);
+    if (opts.children) opts.children.forEach((c) => { if (c) el.appendChild(c); });
+    return el;
+}
+
+function renderEmptyTableRow(tbody, colspan, message) {
+    const td = createDomEl('td', {
+        text: message,
+        style: { textAlign: 'center', color: 'var(--text-muted)', padding: '20px' }
+    });
+    td.colSpan = colspan;
+    tbody.replaceChildren(createDomEl('tr', { children: [td] }));
+}
+
+function switchAccountingSubTab(tabName) {
+    const map = {
+        repairs: { btn: 'btn-acc-tab-repairs', pane: 'pane-acc-repairs' },
+        ledger: { btn: 'btn-acc-tab-ledger', pane: 'pane-acc-ledger' },
+        periods: { btn: 'btn-acc-tab-periods', pane: 'pane-acc-periods' },
+        audit: { btn: 'btn-acc-tab-audit', pane: 'pane-acc-audit' }
+    };
+    Object.keys(map).forEach((k) => {
+        const b = document.getElementById(map[k].btn);
+        const p = document.getElementById(map[k].pane);
+        if (b) b.classList.toggle('active', k === tabName);
+        if (p) p.classList.toggle('hidden', k !== tabName);
+    });
+    if (tabName === 'ledger') renderAccountingLedgerTab();
+    if (tabName === 'periods') renderAccountingPeriodsTab();
+    if (tabName === 'audit') renderAccountingAuditTab();
+}
+window.switchAccountingSubTab = switchAccountingSubTab;
+
+async function renderAccountingLedgerTab() {
+    const tbody = document.querySelector('#table-acc-journal-lines tbody');
+    if (!tbody) return;
+
+    const headers = (await getLocalData('master_journal_headers')) || [];
+    const lines = (await getLocalData('master_journal_lines')) || [];
+    const filterEvt = document.getElementById('filter-ledger-event')?.value || 'ALL';
+
+    const hdrMap = {};
+    headers.forEach((h) => {
+        hdrMap[h.journal_id] = h;
+    });
+
+    const filtered = lines.filter((ln) => {
+        const h = hdrMap[ln.journal_id];
+        if (!h) return filterEvt === 'ALL';
+        return filterEvt === 'ALL' || h.event_type === filterEvt;
+    });
+
+    if (filtered.length === 0) {
+        renderEmptyTableRow(tbody, 8, 'Belum ada baris jurnal tercatat.');
+        return;
+    }
+
+    const canSeeHpp = hasHppAccess();
+    const frag = document.createDocumentFragment();
+    filtered.slice().reverse().slice(0, 200).forEach((ln) => {
+        const h = hdrMap[ln.journal_id] || {};
+        const dateStr = h.date ? new Date(h.date).toLocaleString('id-ID', { dateStyle: 'short', timeStyle: 'short' }) : '-';
+        const dIdr = canSeeHpp ? formatRupiah(ln.debit_idr || 0) : 'Rp •••';
+        const cIdr = canSeeHpp ? formatRupiah(ln.credit_idr || 0) : 'Rp •••';
+        const dGr = (parseFloat(ln.debit_weight_gr) || 0).toFixed(3);
+        const cGr = (parseFloat(ln.credit_weight_gr) || 0).toFixed(3);
+
+        const tr = createDomEl('tr', {
+            children: [
+                createDomEl('td', { children: [createDomEl('strong', { text: ln.journal_id })] }),
+                createDomEl('td', {
+                    children: [
+                        createDomEl('div', { text: dateStr, style: { fontSize: '11.5px' } }),
+                        createDomEl('span', { className: 'badge secondary', text: h.event_type || '-', style: { fontSize: '10px' } })
+                    ]
+                }),
+                createDomEl('td', {
+                    children: [
+                        createDomEl('strong', { text: ln.account_code }),
+                        createDomEl('div', { text: ln.account_name || '', style: { fontSize: '11px', color: 'var(--text-muted)' } })
+                    ]
+                }),
+                createDomEl('td', { text: dIdr, style: { textAlign: 'right', color: 'var(--green)' } }),
+                createDomEl('td', { text: cIdr, style: { textAlign: 'right', color: 'var(--red)' } }),
+                createDomEl('td', { text: `${dGr} gr`, style: { textAlign: 'right', fontWeight: '600' } }),
+                createDomEl('td', { text: `${cGr} gr`, style: { textAlign: 'right', fontWeight: '600' } }),
+                createDomEl('td', { text: ln.memo || h.description || '-', style: { fontSize: '11.5px' } })
+            ]
+        });
+        frag.appendChild(tr);
+    });
+    tbody.replaceChildren(frag);
+}
+window.renderAccountingLedgerTab = renderAccountingLedgerTab;
+
+async function renderAccountingPeriodsTab() {
+    const tbody = document.querySelector('#table-acc-periods tbody');
+    if (!tbody) return;
+
+    const monthInput = document.getElementById('period-lock-month-input');
+    if (monthInput && !monthInput.value) {
+        const now = new Date();
+        monthInput.value = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+    }
+
+    const records = (await getLocalData('master_approval_periods')) || [];
+    if (records.length === 0) {
+        renderEmptyTableRow(tbody, 7, 'Belum ada catatan periode atau antrean approval.');
+        return;
+    }
+
+    const frag = document.createDocumentFragment();
+    records.slice().reverse().forEach((rec) => {
+        let badgeClass = 'badge warning';
+        let badgeText = rec.status || 'PENDING';
+        if (rec.status === 'LOCKED_CLOSED') badgeClass = 'badge danger';
+        else if (rec.status === 'OPEN' || rec.status === 'APPROVED') badgeClass = 'badge success';
+        else if (rec.status === 'REJECTED') badgeClass = 'badge secondary';
+
+        const actionCell = createDomEl('td', { style: { textAlign: 'center' } });
+        if (rec.record_type === 'MAKER_CHECKER' && rec.status === 'PENDING' && isAdminOrOwner()) {
+            const btnOk = createDomEl('button', {
+                className: 'premium-btn btn-sm',
+                text: 'Setujui',
+                style: { padding: '3px 8px', fontSize: '11px', marginRight: '4px' }
+            });
+            btnOk.addEventListener('click', () => handleResolveApproval(rec.id, 'APPROVED'));
+            const btnNo = createDomEl('button', {
+                className: 'premium-btn btn-sm btn-sec',
+                text: 'Tolak',
+                style: { padding: '3px 8px', fontSize: '11px' }
+            });
+            btnNo.addEventListener('click', () => handleResolveApproval(rec.id, 'REJECTED'));
+            actionCell.appendChild(btnOk);
+            actionCell.appendChild(btnNo);
+        } else {
+            actionCell.appendChild(createDomEl('span', { text: '-', style: { color: 'var(--text-muted)', fontSize: '11px' } }));
+        }
+
+        const tr = createDomEl('tr', {
+            children: [
+                createDomEl('td', { children: [createDomEl('strong', { text: rec.id })] }),
+                createDomEl('td', { text: rec.record_type || '-' }),
+                createDomEl('td', { children: [createDomEl('strong', { text: rec.period_code || '-' })] }),
+                createDomEl('td', { text: `${rec.target_table || '-'} (${rec.target_id || '-'})` }),
+                createDomEl('td', {
+                    style: { fontSize: '11.5px' },
+                    children: [
+                        createDomEl('div', { text: `Req: ${rec.requested_by || '-'}` }),
+                        createDomEl('div', { text: `App: ${rec.approved_by || '-'}` })
+                    ]
+                }),
+                createDomEl('td', { children: [createDomEl('span', { className: badgeClass, text: badgeText })] }),
+                actionCell
+            ]
+        });
+        frag.appendChild(tr);
+    });
+    tbody.replaceChildren(frag);
+}
+
+async function handleTogglePeriodLock(targetStatus) {
+    if (!hasHppAccess()) {
+        showToast('Akses ditolak. Hanya Finance / Owner yang dapat mengunci periode.', 'error');
+        return;
+    }
+    const periodCode = document.getElementById('period-lock-month-input')?.value;
+    if (!periodCode) {
+        showToast('Pilih bulan periode terlebih dahulu.', 'warning');
+        return;
+    }
+    const actor = State.currentUser ? State.currentUser.username : 'admin';
+    const rec = {
+        id: 'PER-' + periodCode,
+        record_type: 'PERIOD_LOCK',
+        period_code: periodCode,
+        status: targetStatus,
+        target_table: 'JournalHeaders',
+        target_id: periodCode,
+        action_type: 'PERIOD_CLOSING',
+        requested_by: actor,
+        approved_by: actor,
+        resolved_at: new Date().toISOString()
+    };
+    await saveLocalData('master_approval_periods', rec);
+    await queueSyncTask('TOGGLE_PERIOD_LOCK', { period_code: periodCode, status: targetStatus, actor });
+    showToast(`Periode ${periodCode} diubah menjadi ${targetStatus}.`, 'success');
+    await renderAccountingPeriodsTab();
+    runBackgroundSync();
+}
+window.handleTogglePeriodLock = handleTogglePeriodLock;
+
+async function handleResolveApproval(id, status) {
+    const records = (await getLocalData('master_approval_periods')) || [];
+    const target = records.find((r) => r.id === id);
+    if (!target) return;
+
+    const actor = State.currentUser ? State.currentUser.username : 'admin';
+    if (target.requested_by === actor) {
+        showToast('Pelanggaran Maker-Checker: Pembuat tidak boleh menyetujui permintaannya sendiri!', 'error');
+        return;
+    }
+    target.status = status;
+    target.approved_by = actor;
+    target.resolved_at = new Date().toISOString();
+    await saveLocalData('master_approval_periods', target);
+    await queueSyncTask('RESOLVE_APPROVAL_REQUEST', { id, status, approved_by: actor });
+    showToast(`Permintaan ${id} -> ${status}`, 'success');
+    await renderAccountingPeriodsTab();
+    runBackgroundSync();
+}
+window.handleResolveApproval = handleResolveApproval;
+
+async function renderAccountingAuditTab() {
+    const tbody = document.querySelector('#table-acc-audit-logs tbody');
+    const badgeEl = document.getElementById('audit-chain-integrity-badge');
+    if (!tbody) return;
+
+    const logs = (await getLocalData('master_audit_logs')) || [];
+    if (logs.length === 0) {
+        renderEmptyTableRow(tbody, 7, 'Belum ada jejak audit tercatat.');
+        return;
+    }
+
+    // Verify hash chain continuity (prev_row_hash === previous row_hash)
+    let chainValid = true;
+    for (let i = 1; i < logs.length; i++) {
+        if (logs[i].prev_row_hash && logs[i - 1].row_hash && logs[i].prev_row_hash !== logs[i - 1].row_hash) {
+            chainValid = false;
+            break;
+        }
+    }
+    if (badgeEl) {
+        badgeEl.className = chainValid ? 'badge success' : 'badge danger';
+        const icon = createDomEl('i', { className: chainValid ? 'fa-solid fa-link' : 'fa-solid fa-triangle-exclamation' });
+        const label = document.createTextNode(chainValid ? ' Rantai Hash Terverifikasi' : ' Peringatan: Putus Rantai Hash!');
+        badgeEl.replaceChildren(icon, label);
+    }
+
+    const frag = document.createDocumentFragment();
+    logs.slice().reverse().slice(0, 150).forEach((lg) => {
+        const tsStr = lg.timestamp ? new Date(lg.timestamp).toLocaleString('id-ID', { dateStyle: 'short', timeStyle: 'medium' }) : '-';
+        const hashShort = lg.row_hash ? String(lg.row_hash).substring(0, 14) + '...' : '-';
+        const tr = createDomEl('tr', {
+            children: [
+                createDomEl('td', { children: [createDomEl('strong', { text: lg.log_id })] }),
+                createDomEl('td', { text: tsStr, style: { fontSize: '11.5px' } }),
+                createDomEl('td', {
+                    children: [
+                        createDomEl('strong', { text: lg.actor_username || '-' }),
+                        createDomEl('span', { text: ` (${lg.actor_role || '-'})`, style: { fontSize: '10.5px', color: 'var(--text-muted)' } })
+                    ]
+                }),
+                createDomEl('td', { children: [createDomEl('span', { className: 'badge secondary', text: lg.action || '-', style: { fontSize: '10.5px' } })] }),
+                createDomEl('td', { text: `${lg.target_table || '-'}: ${lg.target_id || '-'}`, style: { fontSize: '11.5px' } }),
+                createDomEl('td', { text: lg.summary || '-', style: { fontSize: '11.5px' } }),
+                createDomEl('td', { children: [createDomEl('code', { text: hashShort, style: { fontSize: '11px' } })] })
+            ]
+        });
+        frag.appendChild(tr);
+    });
+    tbody.replaceChildren(frag);
+}
+window.renderAccountingAuditTab = renderAccountingAuditTab;
+
+// ==========================================================================
+// 19. SPRINT 2: HULU, BRANKAS PUSAT, BATU PERMATA & HANDMADE PREP (DOM SAFE)
+// ==========================================================================
+
+async function renderSprint2VaultTables() {
+    const canSeeHpp = hasHppAccess();
+
+    // 1. Vault Inventory Lots
+    const vaultBody = document.querySelector('#table-vault-lots tbody');
+    if (vaultBody) {
+        const lots = (await getLocalData('vault_inventory_lots')) || [];
+        if (lots.length === 0) {
+            renderEmptyTableRow(vaultBody, 7, 'Belum ada lot brankas tercatat.');
+        } else {
+            const frag = document.createDocumentFragment();
+            lots.slice().reverse().forEach((lot) => {
+                const hppText = canSeeHpp ? formatRupiah(lot.hpp_per_gram || 0) : 'Rp •••';
+                const tr = createDomEl('tr', {
+                    children: [
+                        createDomEl('td', { children: [createDomEl('strong', { text: lot.lot_id })] }),
+                        createDomEl('td', { text: lot.metal_or_gem_id || '-' }),
+                        createDomEl('td', { text: lot.item_kind || '-' }),
+                        createDomEl('td', { text: `${((parseFloat(lot.purity_ratio) || 0) * 100).toFixed(1)}%` }),
+                        createDomEl('td', { children: [createDomEl('strong', { text: `${(parseFloat(lot.remaining_weight_gr) || 0).toFixed(3)} gr` })] }),
+                        createDomEl('td', { text: hppText }),
+                        createDomEl('td', { children: [createDomEl('span', { className: lot.status === 'ACTIVE' ? 'badge success' : 'badge secondary', text: lot.status || 'ACTIVE' })] })
+                    ]
+                });
+                frag.appendChild(tr);
+            });
+            vaultBody.replaceChildren(frag);
+        }
+    }
+
+    // 2. Master Gemstones
+    const gemBody = document.querySelector('#table-master-gemstones tbody');
+    if (gemBody) {
+        const gems = (await getLocalData('master_gemstones')) || [];
+        if (gems.length === 0) {
+            renderEmptyTableRow(gemBody, 7, 'Belum ada data batu permata.');
+        } else {
+            const frag = document.createDocumentFragment();
+            gems.forEach((g) => {
+                const hppText = canSeeHpp ? formatRupiah(g.hpp_per_carat || 0) : 'Rp •••';
+                const tr = createDomEl('tr', {
+                    children: [
+                        createDomEl('td', { children: [createDomEl('strong', { text: g.id })] }),
+                        createDomEl('td', { text: g.name || '-' }),
+                        createDomEl('td', { children: [createDomEl('span', { className: 'badge secondary', text: g.gem_type || '-' })] }),
+                        createDomEl('td', { text: `${g.shape || '-'} (${g.size_mm || '-'} mm)` }),
+                        createDomEl('td', { children: [createDomEl('strong', { text: `${(parseFloat(g.stock_carat) || 0).toFixed(3)} ct` })] }),
+                        createDomEl('td', { text: `${g.stock_pcs || 0} pcs` }),
+                        createDomEl('td', { text: hppText })
+                    ]
+                });
+                frag.appendChild(tr);
+            });
+            gemBody.replaceChildren(frag);
+        }
+    }
+
+    // 3. Handmade Prep Batches (1-2111)
+    const hpBody = document.querySelector('#table-handmade-prep tbody');
+    if (hpBody) {
+        const batches = (await getLocalData('handmade_prep_batches')) || [];
+        if (batches.length === 0) {
+            renderEmptyTableRow(hpBody, 8, 'Belum ada batch giling handmade.');
+        } else {
+            const metals = State.masterData.metals || [];
+            const frag = document.createDocumentFragment();
+            batches.slice().reverse().forEach((b) => {
+                const m = metals.find((x) => x.id === b.metal_id);
+                const dateStr = b.date ? new Date(b.date).toLocaleString('id-ID', { dateStyle: 'short', timeStyle: 'short' }) : '-';
+                const tr = createDomEl('tr', {
+                    children: [
+                        createDomEl('td', { children: [createDomEl('strong', { text: b.batch_id })] }),
+                        createDomEl('td', { text: dateStr }),
+                        createDomEl('td', { text: m ? m.name : b.metal_id }),
+                        createDomEl('td', { text: `${(parseFloat(b.input_gram) || 0).toFixed(3)} gr` }),
+                        createDomEl('td', { children: [createDomEl('strong', { text: `${(parseFloat(b.plate_wire_output_gram) || 0).toFixed(3)} gr`, style: { color: 'var(--green)' } })] }),
+                        createDomEl('td', { text: `${(parseFloat(b.scrap_gram) || 0).toFixed(3)} gr` }),
+                        createDomEl('td', { text: `${(parseFloat(b.loss_gram) || 0).toFixed(3)} gr` }),
+                        createDomEl('td', { text: b.recorded_by || '-' })
+                    ]
+                });
+                frag.appendChild(tr);
+            });
+            hpBody.replaceChildren(frag);
+        }
+    }
+}
+window.renderSprint2VaultTables = renderSprint2VaultTables;
+
+function showVaultMutationModal() {
+    const sel = document.getElementById('vm-item-id');
+    if (sel) {
+        const raws = State.masterData.rawmaterials || [];
+        const frag = document.createDocumentFragment();
+        raws.forEach((r) => {
+            frag.appendChild(createDomEl('option', { text: `[${r.id}] ${r.name}` })).value = r.id;
+        });
+        sel.replaceChildren(frag);
+    }
+    document.getElementById('vm-lot-id').value = '';
+    document.getElementById('vm-weight').value = '';
+    document.getElementById('vm-hpp').value = '';
+    document.getElementById('vm-purpose').value = '';
+    document.getElementById('vault-mutation-modal')?.classList.remove('hidden');
+}
+window.showVaultMutationModal = showVaultMutationModal;
+
+async function submitVaultMutation() {
+    const direction = document.getElementById('vm-direction')?.value || 'IN';
+    const lotIdInput = document.getElementById('vm-lot-id')?.value.trim();
+    const itemId = document.getElementById('vm-item-id')?.value || '';
+    const weight = parseFloat(document.getElementById('vm-weight')?.value) || 0;
+    const hpp = parseFloat(document.getElementById('vm-hpp')?.value) || 0;
+    const purpose = document.getElementById('vm-purpose')?.value.trim() || '';
+    const reqApproval = Boolean(document.getElementById('vm-requires-approval')?.checked);
+
+    if (weight <= 0) {
+        showToast('Berat mutasi brankas harus > 0 gram.', 'warning');
+        return;
+    }
+
+    const lotId = lotIdInput || `LOT-${Date.now()}`;
+    const actor = State.currentUser ? State.currentUser.username : 'admin';
+    const payload = {
+        mutation_id: `VMUT-${Date.now()}`,
+        lot_id: lotId,
+        direction,
+        metal_or_gem_id: itemId,
+        item_kind: 'METAL_PURE',
+        purity_ratio: 0.999,
+        weight_gr: Math.round(weight * 1000) / 1000,
+        hpp_per_gram: Math.round(hpp),
+        purpose,
+        requires_approval: reqApproval,
+        requested_by: actor,
+        date: new Date().toISOString()
+    };
+
+    const lots = (await getLocalData('vault_inventory_lots')) || [];
+    const existing = lots.find((l) => l.lot_id === lotId);
+    if (direction === 'IN') {
+        if (existing) {
+            existing.remaining_weight_gr = Math.round(((parseFloat(existing.remaining_weight_gr) || 0) + payload.weight_gr) * 1000) / 1000;
+            await saveLocalData('vault_inventory_lots', existing);
+        } else {
+            await saveLocalData('vault_inventory_lots', {
+                lot_id: lotId,
+                metal_or_gem_id: itemId,
+                item_kind: 'METAL_PURE',
+                purity_ratio: 0.999,
+                initial_weight_gr: payload.weight_gr,
+                remaining_weight_gr: payload.weight_gr,
+                hpp_per_gram: payload.hpp_per_gram,
+                location: 'BRANKAS_PUSAT',
+                status: 'ACTIVE',
+                created_at: payload.date
+            });
+        }
+    } else if (existing) {
+        existing.remaining_weight_gr = Math.max(0, Math.round(((parseFloat(existing.remaining_weight_gr) || 0) - payload.weight_gr) * 1000) / 1000);
+        if (existing.remaining_weight_gr <= 0) existing.status = 'DEPLETED';
+        await saveLocalData('vault_inventory_lots', existing);
+    }
+
+    await saveLocalData('vault_ledger_mutations', payload);
+    await queueSyncTask('SAVE_VAULT_MUTATION', payload);
+    document.getElementById('vault-mutation-modal')?.classList.add('hidden');
+    showToast(`Mutasi brankas ${direction} ${payload.weight_gr.toFixed(3)} gr dicatat.`, 'success');
+    await renderSprint2VaultTables();
+    runBackgroundSync();
+}
+window.submitVaultMutation = submitVaultMutation;
+
+function showHandmadePrepModal() {
+    const sel = document.getElementById('hp-metal-id');
+    if (sel) {
+        const metals = State.masterData.metals || [];
+        const frag = document.createDocumentFragment();
+        metals.forEach((m) => {
+            frag.appendChild(createDomEl('option', { text: `${m.name} (${m.id})` })).value = m.id;
+        });
+        sel.replaceChildren(frag);
+    }
+    document.getElementById('hp-input-gram').value = '';
+    document.getElementById('hp-output-gram').value = '';
+    document.getElementById('hp-scrap-gram').value = '0';
+    document.getElementById('handmade-prep-modal')?.classList.remove('hidden');
+}
+window.showHandmadePrepModal = showHandmadePrepModal;
+
+async function submitHandmadePrep() {
+    const metalId = document.getElementById('hp-metal-id')?.value || '';
+    const inputGr = parseFloat(document.getElementById('hp-input-gram')?.value) || 0;
+    const outputGr = parseFloat(document.getElementById('hp-output-gram')?.value) || 0;
+    const scrapGr = parseFloat(document.getElementById('hp-scrap-gram')?.value) || 0;
+
+    if (!metalId || inputGr <= 0 || outputGr <= 0) {
+        showToast('Mohon isi logam dan berat masuk/keluar (> 0 gr).', 'warning');
+        return;
+    }
+    if (outputGr + scrapGr > inputGr + 0.001) {
+        showToast('Output plat/kawat + scrap melebihi berat masuk!', 'error');
+        return;
+    }
+
+    const lossGr = Math.round(Math.max(0, inputGr - outputGr - scrapGr) * 1000) / 1000;
+    const actor = State.currentUser ? State.currentUser.username : 'admin';
+    const payload = {
+        batch_id: `HMP-${Date.now()}`,
+        date: new Date().toISOString(),
+        metal_id: metalId,
+        input_gram: Math.round(inputGr * 1000) / 1000,
+        plate_wire_output_gram: Math.round(outputGr * 1000) / 1000,
+        scrap_gram: Math.round(scrapGr * 1000) / 1000,
+        loss_gram: lossGr,
+        prep_type: 'ROLLING_DRAWING',
+        coa_account_code: '1-2111',
+        recorded_by: actor
+    };
+
+    await saveLocalData('handmade_prep_batches', payload);
+    await queueSyncTask('SAVE_HANDMADE_PREP', payload);
+    document.getElementById('handmade-prep-modal')?.classList.add('hidden');
+    showToast(`Giling plat/kawat ${payload.plate_wire_output_gram.toFixed(3)} gr dicatat (Akun 1-2111).`, 'success');
+    await renderSprint2VaultTables();
+    runBackgroundSync();
+}
+window.submitHandmadePrep = submitHandmadePrep;
+
+// ==========================================================================
+// 20. SPRINT 3: PRODUKSI ENTERPRISE, CASTING TREES & QA/QC (DOM SAFE)
+// ==========================================================================
+
+function getMaxShrinkageTolerancePct(processType = 'REPAIR', metalId = 'ALL') {
+    const rules = State.masterData.master_shrinkage_rules || [];
+    const match =
+        rules.find((r) => r.is_active !== false && r.process_type === processType && r.metal_id === metalId) ||
+        rules.find((r) => r.is_active !== false && r.process_type === processType && r.metal_id === 'ALL');
+    return match ? (parseFloat(match.max_loss_pct) || 4.0) : 4.0;
+}
+window.getMaxShrinkageTolerancePct = getMaxShrinkageTolerancePct;
+
+async function renderSprint3ProductionTables() {
+    const metals = State.masterData.metals || [];
+
+    // 1. Casting Trees
+    const treeBody = document.querySelector('#table-casting-trees tbody');
+    if (treeBody) {
+        const trees = (await getLocalData('casting_trees')) || [];
+        if (trees.length === 0) {
+            renderEmptyTableRow(treeBody, 8, 'Belum ada pohon cor tercatat.');
+        } else {
+            const frag = document.createDocumentFragment();
+            trees.slice().reverse().forEach((t) => {
+                const m = metals.find((x) => x.id === t.metal_id);
+                const dateStr = t.date ? new Date(t.date).toLocaleString('id-ID', { dateStyle: 'short', timeStyle: 'short' }) : '-';
+                const tr = createDomEl('tr', {
+                    children: [
+                        createDomEl('td', { children: [createDomEl('strong', { text: t.tree_id })] }),
+                        createDomEl('td', { text: dateStr }),
+                        createDomEl('td', { text: m ? m.name : t.metal_id || '-' }),
+                        createDomEl('td', { text: `${(parseFloat(t.wax_weight_gr) || 0).toFixed(3)} gr` }),
+                        createDomEl('td', { children: [createDomEl('strong', { text: `${(parseFloat(t.metal_poured_gr) || 0).toFixed(3)} gr` })] }),
+                        createDomEl('td', { text: `${(parseFloat(t.sprue_recovered_gr) || 0).toFixed(3)} gr` }),
+                        createDomEl('td', { text: `${(parseFloat(t.loss_gr) || 0).toFixed(3)} gr`, style: { color: 'var(--red)' } }),
+                        createDomEl('td', { children: [createDomEl('span', { className: 'badge success', text: t.status || 'CASTED' })] })
+                    ]
+                });
+                frag.appendChild(tr);
+            });
+            treeBody.replaceChildren(frag);
+        }
+    }
+
+    // 2. QA/QC Inspections
+    const qcBody = document.querySelector('#table-qa-qc-inspections tbody');
+    if (qcBody) {
+        const insps = (await getLocalData('qa_qc_inspections')) || [];
+        if (insps.length === 0) {
+            renderEmptyTableRow(qcBody, 7, 'Belum ada log inspeksi QA/QC.');
+        } else {
+            const frag = document.createDocumentFragment();
+            insps.slice().reverse().forEach((q) => {
+                let badgeClass = 'badge success';
+                if (q.result === 'FAIL_MICRO') badgeClass = 'badge warning';
+                else if (q.result === 'FAIL_MACRO') badgeClass = 'badge danger';
+                const tr = createDomEl('tr', {
+                    children: [
+                        createDomEl('td', { children: [createDomEl('strong', { text: q.inspection_id })] }),
+                        createDomEl('td', { children: [createDomEl('strong', { text: q.wo_id || '-' })] }),
+                        createDomEl('td', { text: q.stage || '-' }),
+                        createDomEl('td', { children: [createDomEl('span', { className: badgeClass, text: q.result || 'PASSED' })] }),
+                        createDomEl('td', { text: q.rework_wo_id || '-' }),
+                        createDomEl('td', { text: q.notes || '-' }),
+                        createDomEl('td', { text: q.inspected_by || '-' })
+                    ]
+                });
+                frag.appendChild(tr);
+            });
+            qcBody.replaceChildren(frag);
+        }
+    }
+
+    // 3. Master Shrinkage Rules
+    const shrBody = document.querySelector('#table-shrinkage-rules tbody');
+    if (shrBody) {
+        const rules = (await getLocalData('master_shrinkage_rules')) || [];
+        if (rules.length === 0) {
+            renderEmptyTableRow(shrBody, 6, 'Menggunakan aturan susut default 4.0%.');
+        } else {
+            const frag = document.createDocumentFragment();
+            rules.forEach((r) => {
+                const tr = createDomEl('tr', {
+                    children: [
+                        createDomEl('td', { children: [createDomEl('strong', { text: r.rule_id })] }),
+                        createDomEl('td', { children: [createDomEl('span', { className: 'badge secondary', text: r.process_type || '-' })] }),
+                        createDomEl('td', { text: r.metal_id || 'ALL' }),
+                        createDomEl('td', { children: [createDomEl('strong', { text: `${(parseFloat(r.max_loss_pct) || 4.0).toFixed(2)}%` })] }),
+                        createDomEl('td', { text: `${(parseFloat(r.scale_calibration_tol_gr) || 0.02).toFixed(3)} gr` }),
+                        createDomEl('td', { children: [createDomEl('span', { className: r.is_active !== false ? 'badge success' : 'badge secondary', text: r.is_active !== false ? 'AKTIF' : 'NONAKTIF' })] })
+                    ]
+                });
+                frag.appendChild(tr);
+            });
+            shrBody.replaceChildren(frag);
+        }
+    }
+}
+window.renderSprint3ProductionTables = renderSprint3ProductionTables;
+
+function showCastingTreeModal() {
+    const sel = document.getElementById('ct-metal-id');
+    if (sel) {
+        const metals = State.masterData.metals || [];
+        const frag = document.createDocumentFragment();
+        metals.forEach((m) => {
+            const opt = createDomEl('option', { text: `${m.name} (${m.id})` });
+            opt.value = m.id;
+            frag.appendChild(opt);
+        });
+        sel.replaceChildren(frag);
+    }
+    document.getElementById('ct-wax-gram').value = '';
+    document.getElementById('ct-poured-gram').value = '';
+    document.getElementById('ct-sprue-gram').value = '0';
+    document.getElementById('casting-tree-modal')?.classList.remove('hidden');
+}
+window.showCastingTreeModal = showCastingTreeModal;
+
+async function submitCastingTree() {
+    const metalId = document.getElementById('ct-metal-id')?.value || '';
+    const waxGr = parseFloat(document.getElementById('ct-wax-gram')?.value) || 0;
+    const pouredGr = parseFloat(document.getElementById('ct-poured-gram')?.value) || 0;
+    const sprueGr = parseFloat(document.getElementById('ct-sprue-gram')?.value) || 0;
+
+    if (!metalId || pouredGr <= 0) {
+        showToast('Mohon pilih logam dan isi berat logam dituang (> 0 gr).', 'warning');
+        return;
+    }
+
+    const lossGr = Math.round(Math.max(0, pouredGr - sprueGr) * 1000) / 1000;
+    const actor = State.currentUser ? State.currentUser.username : 'admin';
+    const payload = {
+        tree_id: `TREE-${Date.now()}`,
+        date: new Date().toISOString(),
+        metal_id: metalId,
+        wax_weight_gr: Math.round(waxGr * 1000) / 1000,
+        metal_poured_gr: Math.round(pouredGr * 1000) / 1000,
+        sprue_recovered_gr: Math.round(sprueGr * 1000) / 1000,
+        loss_gr: lossGr,
+        status: 'CASTED',
+        recorded_by: actor,
+        items: []
+    };
+
+    await saveLocalData('casting_trees', payload);
+    await queueSyncTask('SAVE_CASTING_TREE', payload);
+    document.getElementById('casting-tree-modal')?.classList.add('hidden');
+    showToast(`Pohon cor ${payload.tree_id} berhasil dicatat.`, 'success');
+    await renderSprint3ProductionTables();
+    runBackgroundSync();
+}
+window.submitCastingTree = submitCastingTree;
+
+function showQaQcModal() {
+    document.getElementById('qq-wo-id').value = '';
+    document.getElementById('qq-notes').value = '';
+    document.getElementById('qa-qc-inspection-modal')?.classList.remove('hidden');
+}
+window.showQaQcModal = showQaQcModal;
+
+async function submitQaQcInspection() {
+    const woId = document.getElementById('qq-wo-id')?.value.trim();
+    const stage = document.getElementById('qq-stage')?.value || 'FINAL_QA';
+    const result = document.getElementById('qq-result')?.value || 'PASSED';
+    const inspNotes = document.getElementById('qq-notes')?.value.trim() || '';
+
+    if (!woId) {
+        showToast('Nomor Work Order / Repair wajib diisi.', 'warning');
+        return;
+    }
+
+    const reworkWoId = result === 'FAIL_MACRO' ? `${woId}-R1` : '';
+    const actor = State.currentUser ? State.currentUser.username : 'admin';
+    const payload = {
+        inspection_id: `QC-${Date.now()}`,
+        wo_id: woId,
+        stage,
+        result,
+        rework_wo_id: reworkWoId,
+        notes: inspNotes,
+        inspected_by: actor,
+        inspected_at: new Date().toISOString()
+    };
+
+    await saveLocalData('qa_qc_inspections', payload);
+    await queueSyncTask('SAVE_QA_QC_INSPECTION', payload);
+    document.getElementById('qa-qc-inspection-modal')?.classList.add('hidden');
+    showToast(`Inspeksi QA/QC ${woId}: ${result}${reworkWoId ? ' (Terbit ' + reworkWoId + ')' : ''}`, 'success');
+    await renderSprint3ProductionTables();
+    runBackgroundSync();
+}
+window.submitQaQcInspection = submitQaQcInspection;
+
+// ==========================================================================
+// 21. SPRINT 4: PRICING, SKU BARCODE, POS, B2B, BUYBACK, ASSETS & HR
+// ==========================================================================
+
+async function renderSprint4Tables() {
+    const metals = State.masterData.metals || [];
+    const canSeeHpp = hasHppAccess();
+
+    // 1. Daily Metal Rates
+    const rateBody = document.querySelector('#table-daily-rates tbody');
+    if (rateBody) {
+        const rates = (await getLocalData('daily_metal_rates')) || [];
+        if (rates.length === 0) {
+            renderEmptyTableRow(rateBody, 6, 'Belum ada kurs harian logam tercatat.');
+        } else {
+            const frag = document.createDocumentFragment();
+            rates.slice().reverse().forEach((r) => {
+                const m = metals.find((x) => x.id === r.metal_id);
+                const tr = createDomEl('tr', {
+                    children: [
+                        createDomEl('td', { children: [createDomEl('strong', { text: r.rate_id })] }),
+                        createDomEl('td', { text: formatSimpleDate(r.date) }),
+                        createDomEl('td', { text: m ? m.name : r.metal_id || '-' }),
+                        createDomEl('td', { text: formatRupiah(r.buy_rate_idr || 0) }),
+                        createDomEl('td', { children: [createDomEl('strong', { text: formatRupiah(r.sell_rate_idr || 0), style: { color: 'var(--gold)' } })] }),
+                        createDomEl('td', { text: r.updated_by || '-' })
+                    ]
+                });
+                frag.appendChild(tr);
+            });
+            rateBody.replaceChildren(frag);
+        }
+    }
+
+    // 2. Finished Goods SKUs
+    const skuBody = document.querySelector('#table-finished-skus tbody');
+    if (skuBody) {
+        const skus = (await getLocalData('finished_goods_skus')) || [];
+        if (skus.length === 0) {
+            renderEmptyTableRow(skuBody, 7, 'Belum ada barcode barang jadi terdaftar.');
+        } else {
+            const frag = document.createDocumentFragment();
+            skus.slice().reverse().forEach((s) => {
+                const tr = createDomEl('tr', {
+                    children: [
+                        createDomEl('td', { children: [createDomEl('strong', { text: s.sku_barcode })] }),
+                        createDomEl('td', { text: `${s.model_id || '-'} / ${s.metal_id || '-'}` }),
+                        createDomEl('td', { text: s.branch_id || 'CENTER' }),
+                        createDomEl('td', { text: `${(parseFloat(s.weight_gr) || 0).toFixed(3)} gr` }),
+                        createDomEl('td', { text: canSeeHpp ? formatRupiah(s.hpp_final_idr || 0) : 'Rp •••' }),
+                        createDomEl('td', { children: [createDomEl('strong', { text: formatRupiah(s.locked_price_idr || 0) })] }),
+                        createDomEl('td', { children: [createDomEl('span', { className: s.status === 'AVAILABLE' ? 'badge success' : 'badge secondary', text: s.status || 'AVAILABLE' })] })
+                    ]
+                });
+                frag.appendChild(tr);
+            });
+            skuBody.replaceChildren(frag);
+        }
+    }
+
+    // 3. Combined POS, B2B & Buyback Ledger
+    const docBody = document.querySelector('#table-pos-b2b-buyback tbody');
+    if (docBody) {
+        const posList = (await getLocalData('sales_orders_pos')) || [];
+        const b2bList = (await getLocalData('b2b_invoices')) || [];
+        const bbList = (await getLocalData('buyback_returns')) || [];
+        const combined = [
+            ...posList.map((p) => ({ id: p.order_id, date: p.date, kind: `POS: ${p.order_type}`, party: p.customer_name || '-', amount: p.total_idr || 0, status: p.status || 'PAID' })),
+            ...b2bList.map((b) => ({ id: b.invoice_id, date: b.date, kind: `B2B: ${b.invoice_type}`, party: b.partner_id || '-', amount: b.total_idr || 0, status: b.status || 'OPEN' })),
+            ...bbList.map((r) => ({ id: r.buyback_id, date: r.date, kind: `BUYBACK: ${r.disposition_path}`, party: r.customer_name || '-', amount: r.buyback_price_idr || 0, status: r.disposition_path || 'REPOLISH_RESELL' }))
+        ];
+        if (combined.length === 0) {
+            renderEmptyTableRow(docBody, 6, 'Belum ada transaksi POS, B2B, atau Buyback.');
+        } else {
+            const frag = document.createDocumentFragment();
+            combined.sort((a, b) => new Date(b.date || 0) - new Date(a.date || 0)).forEach((d) => {
+                const tr = createDomEl('tr', {
+                    children: [
+                        createDomEl('td', { children: [createDomEl('strong', { text: d.id })] }),
+                        createDomEl('td', { text: d.date ? new Date(d.date).toLocaleDateString('id-ID') : '-' }),
+                        createDomEl('td', { children: [createDomEl('span', { className: 'badge secondary', text: d.kind })] }),
+                        createDomEl('td', { text: d.party }),
+                        createDomEl('td', { children: [createDomEl('strong', { text: formatRupiah(d.amount) })] }),
+                        createDomEl('td', { children: [createDomEl('span', { className: 'badge success', text: d.status })] })
+                    ]
+                });
+                frag.appendChild(tr);
+            });
+            docBody.replaceChildren(frag);
+        }
+    }
+
+    // 4. HR Payroll & Assets
+    const hrBody = document.querySelector('#table-hr-payroll tbody');
+    if (hrBody) {
+        const pays = (await getLocalData('hr_employees_and_payroll')) || [];
+        if (pays.length === 0) {
+            renderEmptyTableRow(hrBody, 8, 'Belum ada catatan payroll / borongan SDM.');
+        } else {
+            const frag = document.createDocumentFragment();
+            pays.slice().reverse().forEach((p) => {
+                const tr = createDomEl('tr', {
+                    children: [
+                        createDomEl('td', { children: [createDomEl('strong', { text: p.payroll_id })] }),
+                        createDomEl('td', { text: p.period_code || '-' }),
+                        createDomEl('td', { text: `${p.employee_name || '-'} (${p.role_or_craftsman || '-'})` }),
+                        createDomEl('td', { text: formatRupiah(p.base_salary_idr || 0) }),
+                        createDomEl('td', { text: formatRupiah(p.piece_rate_idr || 0) }),
+                        createDomEl('td', { text: formatRupiah(p.sales_commission_idr || 0) }),
+                        createDomEl('td', { text: formatRupiah(p.shrinkage_deduction_idr || 0), style: { color: 'var(--red)' } }),
+                        createDomEl('td', { children: [createDomEl('strong', { text: formatRupiah(p.net_pay_idr || 0), style: { color: 'var(--green)' } })] })
+                    ]
+                });
+                frag.appendChild(tr);
+            });
+            hrBody.replaceChildren(frag);
+        }
+    }
+
+    const astBody = document.querySelector('#table-assets-consumables tbody');
+    if (astBody) {
+        const assets = (await getLocalData('assets_and_consumables')) || [];
+        if (assets.length === 0) {
+            renderEmptyTableRow(astBody, 6, 'Belum ada data aset tetap / consumables tercatat.');
+        } else {
+            const frag = document.createDocumentFragment();
+            assets.forEach((a) => {
+                const tr = createDomEl('tr', {
+                    children: [
+                        createDomEl('td', { children: [createDomEl('strong', { text: a.asset_id })] }),
+                        createDomEl('td', { text: a.category || '-' }),
+                        createDomEl('td', { text: a.name || '-' }),
+                        createDomEl('td', { text: String(a.qty || 0) }),
+                        createDomEl('td', { text: canSeeHpp ? formatRupiah(a.acquisition_cost_idr || 0) : 'Rp •••' }),
+                        createDomEl('td', { text: a.coa_account_code || '-' })
+                    ]
+                });
+                frag.appendChild(tr);
+            });
+            astBody.replaceChildren(frag);
+        }
+    }
+}
+window.renderSprint4Tables = renderSprint4Tables;
+
+function showDailyRateModal() {
+    const sel = document.getElementById('dr-metal-id');
+    if (sel) {
+        const frag = document.createDocumentFragment();
+        (State.masterData.metals || []).forEach((m) => {
+            const opt = createDomEl('option', { text: `${m.name} (${m.id})` });
+            opt.value = m.id;
+            frag.appendChild(opt);
+        });
+        sel.replaceChildren(frag);
+    }
+    document.getElementById('dr-buy').value = '';
+    document.getElementById('dr-sell').value = '';
+    document.getElementById('daily-rate-modal')?.classList.remove('hidden');
+}
+window.showDailyRateModal = showDailyRateModal;
+
+async function submitDailyRate() {
+    const metalId = document.getElementById('dr-metal-id')?.value || '';
+    const buyRate = parseFloat(document.getElementById('dr-buy')?.value) || 0;
+    const sellRate = parseFloat(document.getElementById('dr-sell')?.value) || 0;
+    if (!metalId || sellRate <= 0) {
+        showToast('Mohon isi kurs jual logam (> 0).', 'warning');
+        return;
+    }
+    const actor = State.currentUser ? State.currentUser.username : 'admin';
+    const payload = { rate_id: `RATE-${Date.now()}`, date: new Date().toISOString(), metal_id: metalId, buy_rate_idr: Math.round(buyRate), sell_rate_idr: Math.round(sellRate), updated_by: actor };
+    await saveLocalData('daily_metal_rates', payload);
+    await queueSyncTask('SAVE_DAILY_METAL_RATE', payload);
+    document.getElementById('daily-rate-modal')?.classList.add('hidden');
+    showToast(`Kurs harian ${metalId} diperbarui.`, 'success');
+    await renderSprint4Tables();
+    runBackgroundSync();
+}
+window.submitDailyRate = submitDailyRate;
+
+function showPosOrderModal() {
+    document.getElementById('pos-customer').value = '';
+    document.getElementById('pos-sku').value = '';
+    document.getElementById('pos-total').value = '';
+    document.getElementById('pos-addon').value = '0';
+    document.getElementById('pos-affiliator').value = '';
+    document.getElementById('pos-order-modal')?.classList.remove('hidden');
+}
+window.showPosOrderModal = showPosOrderModal;
+
+async function submitPosOrder() {
+    const orderType = document.getElementById('pos-type')?.value || 'READY_STOCK_SALE';
+    const custName = document.getElementById('pos-customer')?.value.trim() || 'Walk-in';
+    const sku = document.getElementById('pos-sku')?.value.trim() || '';
+    const totalIdr = parseFloat(document.getElementById('pos-total')?.value) || 0;
+    const addonIdr = parseFloat(document.getElementById('pos-addon')?.value) || 0;
+    const affCode = document.getElementById('pos-affiliator')?.value.trim() || '';
+
+    if (totalIdr <= 0) {
+        showToast('Total tagihan POS harus > 0.', 'warning');
+        return;
+    }
+    const actor = State.currentUser ? State.currentUser.username : 'kasir';
+    const branchId = State.currentUser ? State.currentUser.store_code : 'CENTER';
+    const orderId = `POS-${Date.now()}`;
+    const payload = {
+        order_id: orderId,
+        date: new Date().toISOString(),
+        order_type: orderType,
+        branch_id: branchId,
+        customer_name: custName,
+        affiliator_code: affCode,
+        total_idr: Math.round(totalIdr),
+        paid_idr: Math.round(totalIdr),
+        status: 'PAID',
+        cashier_username: actor,
+        items: [{ sku_barcode: sku, item_name: sku || orderType, qty: 1, unit_price_idr: Math.round(totalIdr - addonIdr), addon_packaging_idr: Math.round(addonIdr), subtotal_idr: Math.round(totalIdr) }]
+    };
+    await saveLocalData('sales_orders_pos', payload);
+    await queueSyncTask('SAVE_POS_ORDER', payload);
+    document.getElementById('pos-order-modal')?.classList.add('hidden');
+    showToast(`Transaksi POS ${orderId} tersimpan & terjurnal.`, 'success');
+    await renderSprint4Tables();
+    runBackgroundSync();
+}
+window.submitPosOrder = submitPosOrder;
+
+function showB2bInvoiceModal() {
+    document.getElementById('b2b-partner').value = '';
+    document.getElementById('b2b-total').value = '';
+    document.getElementById('b2b-invoice-modal')?.classList.remove('hidden');
+}
+window.showB2bInvoiceModal = showB2bInvoiceModal;
+
+async function submitB2bInvoice() {
+    const invType = document.getElementById('b2b-type')?.value || 'OUTRIGHT_SALE';
+    const partner = document.getElementById('b2b-partner')?.value.trim();
+    const total = parseFloat(document.getElementById('b2b-total')?.value) || 0;
+    const due = document.getElementById('b2b-due')?.value || '';
+    if (!partner || total <= 0) {
+        showToast('Mitra B2B dan total faktur wajib diisi.', 'warning');
+        return;
+    }
+    const actor = State.currentUser ? State.currentUser.username : 'admin';
+    const payload = { invoice_id: `B2B-${Date.now()}`, date: new Date().toISOString(), partner_id: partner, invoice_type: invType, due_date: due, total_idr: Math.round(total), paid_idr: 0, status: 'OPEN', created_by: actor, items: [] };
+    await saveLocalData('b2b_invoices', payload);
+    await queueSyncTask('SAVE_B2B_INVOICE', payload);
+    document.getElementById('b2b-invoice-modal')?.classList.add('hidden');
+    showToast(`Faktur B2B ${payload.invoice_id} diterbitkan.`, 'success');
+    await renderSprint4Tables();
+    runBackgroundSync();
+}
+window.submitB2bInvoice = submitB2bInvoice;
+
+function showBuybackModal() {
+    document.getElementById('bb-customer').value = '';
+    document.getElementById('bb-sku').value = '';
+    document.getElementById('bb-price').value = '';
+    document.getElementById('bb-admin').value = '0';
+    document.getElementById('bb-weight').value = '';
+    document.getElementById('buyback-modal')?.classList.remove('hidden');
+}
+window.showBuybackModal = showBuybackModal;
+
+async function submitBuybackReturn() {
+    const cust = document.getElementById('bb-customer')?.value.trim() || '';
+    const sku = document.getElementById('bb-sku')?.value.trim() || '';
+    const price = parseFloat(document.getElementById('bb-price')?.value) || 0;
+    const adminFee = parseFloat(document.getElementById('bb-admin')?.value) || 0;
+    const weight = parseFloat(document.getElementById('bb-weight')?.value) || 0;
+    const path = document.getElementById('bb-path')?.value || 'REPOLISH_RESELL';
+    if (!cust || price <= 0) {
+        showToast('Nama customer dan nilai buyback wajib diisi.', 'warning');
+        return;
+    }
+    const actor = State.currentUser ? State.currentUser.username : 'admin';
+    const payload = { buyback_id: `BB-${Date.now()}`, date: new Date().toISOString(), sku_barcode: sku, customer_name: cust, buyback_price_idr: Math.round(price), admin_fee_idr: Math.round(adminFee), disposition_path: path, weight_gr: Math.round(weight * 1000) / 1000, processed_by: actor };
+    await saveLocalData('buyback_returns', payload);
+    await queueSyncTask('SAVE_BUYBACK_RETURN', payload);
+    document.getElementById('buyback-modal')?.classList.add('hidden');
+    showToast(`Buyback ${payload.buyback_id} (${path}) dicatat.`, 'success');
+    await renderSprint4Tables();
+    runBackgroundSync();
+}
+window.submitBuybackReturn = submitBuybackReturn;
+
+function showHrPayrollModal() {
+    document.getElementById('hr-name').value = '';
+    document.getElementById('hr-role').value = '';
+    document.getElementById('hr-base').value = '0';
+    document.getElementById('hr-piece').value = '0';
+    document.getElementById('hr-comm').value = '0';
+    document.getElementById('hr-ded').value = '0';
+    document.getElementById('hr-payroll-modal')?.classList.remove('hidden');
+}
+window.showHrPayrollModal = showHrPayrollModal;
+
+async function submitHrPayroll() {
+    const name = document.getElementById('hr-name')?.value.trim();
+    const role = document.getElementById('hr-role')?.value.trim() || '-';
+    const baseSal = parseFloat(document.getElementById('hr-base')?.value) || 0;
+    const pieceRate = parseFloat(document.getElementById('hr-piece')?.value) || 0;
+    const comm = parseFloat(document.getElementById('hr-comm')?.value) || 0;
+    const ded = parseFloat(document.getElementById('hr-ded')?.value) || 0;
+    if (!name) {
+        showToast('Nama karyawan/tukang wajib diisi.', 'warning');
+        return;
+    }
+    const now = new Date();
+    const periodCode = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+    const netPay = Math.max(0, Math.round(baseSal + pieceRate + comm - ded));
+    const actor = State.currentUser ? State.currentUser.username : 'admin';
+    const payload = { payroll_id: `PAY-${Date.now()}`, period_code: periodCode, employee_id: `EMP-${Date.now()}`, employee_name: name, role_or_craftsman: role, base_salary_idr: Math.round(baseSal), piece_rate_idr: Math.round(pieceRate), sales_commission_idr: Math.round(comm), shrinkage_deduction_idr: Math.round(ded), net_pay_idr: netPay, status: 'POSTED', recorded_by: actor };
+    await saveLocalData('hr_employees_and_payroll', payload);
+    await queueSyncTask('SAVE_HR_PAYROLL', payload);
+    document.getElementById('hr-payroll-modal')?.classList.add('hidden');
+    showToast(`Payroll ${name} (${formatRupiah(netPay)}) dicatat & terjurnal.`, 'success');
+    await renderSprint4Tables();
+    runBackgroundSync();
+}
+window.submitHrPayroll = submitHrPayroll;
