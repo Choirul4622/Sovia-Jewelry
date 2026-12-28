@@ -3920,10 +3920,20 @@ async function loadAdminTable(panelSuffix, storeName, keys) {
                         <button class="premium-btn btn-sm btn-return-spk" data-repair="${item.repair_number || ''}" data-job="${idVal}" style="padding: 3px 8px; font-size: 11px;">
                             <i class="fa-solid fa-scale-balanced"></i> Timbang
                         </button>
+                        <button class="action-btn-circle btn-print-spk-tukang" data-repair="${item.repair_number || ''}" data-job="${idVal}" title="Cetak SPK Tukang" style="width: 26px; height: 26px; font-size: 11px; margin-left:4px;">
+                            <i class="fa-solid fa-print"></i>
+                        </button>
                     </td>
                 `;
             } else {
-                cellsHtml += `<td style="text-align:center; color:var(--text-muted); font-size: 11px;"><i>Tuntas</i></td>`;
+                cellsHtml += `
+                    <td style="text-align:center; color:var(--text-muted); font-size: 11px;">
+                        <i>Tuntas</i>
+                        <button class="action-btn-circle btn-print-spk-tukang" data-repair="${item.repair_number || ''}" data-job="${idVal}" title="Cetak SPK Tukang" style="width: 24px; height: 24px; font-size: 10px; margin-left:4px;">
+                            <i class="fa-solid fa-print"></i>
+                        </button>
+                    </td>
+                `;
             }
         } else if (storeName === 'master_meltingjobs') {
             cellsHtml += `
@@ -3978,6 +3988,17 @@ async function loadAdminTable(panelSuffix, storeName, keys) {
     });
     tbody.querySelectorAll('.btn-admin-delete').forEach((btn) => {
         btn.addEventListener('click', () => executeAdminDelete(btn.dataset.store, btn.dataset.id));
+    });
+    tbody.querySelectorAll('.btn-print-spk-tukang').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+            const jobs = (await getLocalData('master_productionjobs')) || [];
+            const job = jobs.find((j) => j.id === btn.dataset.job);
+            const txs = (await getLocalData('repair_transactions')) || [];
+            const tx = txs.find((t) => t.repair_number === btn.dataset.repair) || { repair_number: btn.dataset.repair || '-', customer_name: 'Order' };
+            const wks = (State.masterData?.workshops || []).find((w) => w.id === job?.workshop_id || w.name === job?.workshop) || { name: job?.workshop || 'Workshop' };
+            const rType = String(tx.cewek_active).toUpperCase() === 'TRUE' && String(tx.cowok_active).toUpperCase() !== 'TRUE' ? 'cewek' : 'cowok';
+            printSPKTukang(tx, rType, wks, parseFloat(job?.initial_gram) || 0, parseFloat(tx[`${rType}_weight`]) || 0);
+        });
     });
 }
 
@@ -8242,6 +8263,14 @@ document.getElementById('btn-save-refining')?.addEventListener('click', async ()
 
     await saveLocalData('master_collective_residues', target);
     await queueSyncTask('UPDATE_COLLECTIVE_RESIDUE', target);
+    await queueSyncTask('SAVE_REFINING_BATCH', {
+        batch_id: `REF-${resId}`,
+        dust_collection_id: resId,
+        chemical_cost_idr: cost,
+        service_fee_idr: 0,
+        outputs: yieldList.map((y) => ({ metal_id: y.raw_id, recovered_gram: y.gram })),
+        recorded_by: target.refined_by
+    });
 
     document.getElementById('refining-job-modal')?.classList.add('hidden');
     showToast(`Pemurnian berhasil! ${totalRecovered.toFixed(3)} gr logam murni ditambahkan ke Gudang Bahan Mentah.`, 'success');
@@ -10148,6 +10177,65 @@ async function autoCalcPayrollForPerson() {
     showToast(`Dihitung: ${completedCount} SPK selesai (${formatRupiah(estPieceRate)}) & potongan susut ${formatRupiah(unpaidPenalty)}.`, 'info');
 }
 window.autoCalcPayrollForPerson = autoCalcPayrollForPerson;
+
+// ============================================================================
+// SECTION 25: TAHAP 6 — KONFIRMASI PENERIMAAN CABANG & UPGRADE SHEET ADMIN
+// ============================================================================
+
+async function handleBranchReceiptConfirm(status) {
+    const modal = document.getElementById('sales-detail-modal');
+    const repairNum = modal?.dataset.repairNumber;
+    if (!repairNum) return;
+    const comment = document.getElementById('sd-branch-comment')?.value.trim() || '';
+    if (status === 'Problem' && !comment) {
+        showToast('Mohon tulis catatan kendala penerimaan cabang terlebih dahulu.', 'warning');
+        return;
+    }
+    const txs = (await getLocalData('repair_transactions')) || [];
+    const tx = txs.find((t) => t.repair_number === repairNum);
+    if (!tx) return;
+    tx.branch_receipt_status = status;
+    tx.branch_receipt_comment = comment;
+    await saveLocalData('repair_transactions', tx);
+    await queueSyncTask('UPDATE_REPAIR_STATUS', {
+        repair_number: repairNum,
+        branch_receipt_status: status,
+        branch_receipt_comment: comment
+    });
+    const disp = document.getElementById('sd-branch-receipt-status-display');
+    const badge = document.getElementById('sd-branch-status-badge');
+    const cDisp = document.getElementById('sd-branch-comment-display');
+    if (disp) disp.classList.remove('hidden');
+    if (badge) {
+        badge.textContent = status === 'OK' ? 'Diterima Baik (OK)' : 'Terima Bermasalah';
+        badge.className = status === 'OK' ? 'badge success' : 'badge danger';
+    }
+    if (cDisp) cDisp.textContent = comment ? `Catatan: ${comment}` : '';
+    showToast(`Konfirmasi penerimaan cabang (${status}) untuk ${repairNum} disimpan.`, 'success');
+    await refreshAllData();
+    runBackgroundSync();
+}
+
+document.getElementById('btn-sd-branch-approve')?.addEventListener('click', () => handleBranchReceiptConfirm('OK'));
+document.getElementById('btn-sd-branch-reject')?.addEventListener('click', () => handleBranchReceiptConfirm('Problem'));
+
+async function triggerInitializeDatabase() {
+    if (!isAdminOrOwner()) {
+        showToast('Hanya Admin / Owner yang dapat menjalankan upgrade struktur sheet.', 'error');
+        return;
+    }
+    if (!confirm('Sinkronkan & upgrade seluruh struktur tab Google Sheets sesuai skema ERP terbaru?')) return;
+    showToast('Mengirim permintaan sinkronisasi struktur Google Sheets...', 'info');
+    const ok = await pushDataToGAS('INITIALIZE_DATABASE', {});
+    if (ok) {
+        showToast('Struktur Google Sheets berhasil disinkronkan / di-upgrade!', 'success');
+        await pullDataFromServer();
+        await refreshAllData();
+    } else {
+        showToast('Gagal menghubungi server Google Apps Script. Cek koneksi internet.', 'error');
+    }
+}
+window.triggerInitializeDatabase = triggerInitializeDatabase;
 
 async function submitHrPayroll() {
     const name = document.getElementById('hr-name')?.value.trim();

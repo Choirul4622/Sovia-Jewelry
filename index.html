@@ -2531,9 +2531,14 @@
 
                     <!-- 6. ADMINISTRATOR VIEW (8 SUB-TABS) -->
                     <div id="admin-panel" class="app-panel">
-                        <div class="panel-header-section">
-                            <h1>Manajemen Kontrol Administrator</h1>
-                            <p>Halaman konfigurasi database master sistem informasi SOVIA JEWELRY secara global.</p>
+                        <div class="panel-header-section" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+                            <div>
+                                <h1>Manajemen Kontrol Administrator</h1>
+                                <p>Halaman konfigurasi database master sistem informasi SOVIA JEWELRY secara global.</p>
+                            </div>
+                            <button type="button" class="premium-btn btn-sec font-compact" onclick="triggerInitializeDatabase()">
+                                <i class="fa-solid fa-database"></i> Upgrade / Sinkronkan Struktur Sheet
+                            </button>
                         </div>
 
                         <!-- Master Data Category Filter Pills -->
