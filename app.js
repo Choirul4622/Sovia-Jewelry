@@ -718,6 +718,7 @@ async function loadAllMasterDataToCache() {
         State.masterData.buyback_returns = (await getLocalData('buyback_returns')) || [];
         State.masterData.assets_and_consumables = (await getLocalData('assets_and_consumables')) || [];
         State.masterData.hr_employees_and_payroll = (await getLocalData('hr_employees_and_payroll')) || [];
+        if (typeof populateOrderCatalogDropdowns === 'function') populateOrderCatalogDropdowns();
     } catch (e) {
         console.error('Gagal membaca master cache: ', e);
     }
@@ -1277,6 +1278,7 @@ async function getTransactionFromForm() {
     // Formulate object
     const tx = {
         repair_number: document.getElementById('rep-number').value,
+        order_category: document.getElementById('rep-order-category')?.value || 'REPAIR_SERVICE',
         date: date,
         deadline: deadline,
         store_sales_name: document.getElementById('rep-sales-store').value,
@@ -1393,6 +1395,9 @@ async function populateFormForEdit(tx) {
     if (heading) setSafeHtml(heading, `<i class="fa-solid fa-pen-to-square"></i> Edit Formulir Repair: ${tx.repair_number}`);
 
     document.getElementById('rep-number').value = tx.repair_number;
+    if (document.getElementById('rep-order-category')) {
+        document.getElementById('rep-order-category').value = tx.order_category || 'REPAIR_SERVICE';
+    }
     document.getElementById('rep-date').value = tx.date;
     document.getElementById('rep-deadline').value = tx.deadline;
     document.getElementById('rep-sales-store').value = tx.store_sales_name;
@@ -5084,7 +5089,49 @@ document.addEventListener('DOMContentLoaded', async () => {
         const syncAction = State.activeEditId ? 'UPDATE_REPAIR' : 'SAVE_REPAIR';
         await queueSyncTask(syncAction, tx);
 
-        showToast(`Repair Cincin ${tx.repair_number} berhasil disimpan di sistem lokal!`, 'success');
+        // Auto-spawn Work Order for Pre-Order / B2B orders
+        if (!State.activeEditId && tx.order_category && tx.order_category !== 'REPAIR_SERVICE') {
+            const isB2b = tx.order_category === 'PO_B2B';
+            const prodPath = tx.order_category === 'PO_HANDMADE' ? 'HANDMADE' : 'CASTING';
+            const totalWeight = (parseFloat(tx.cowok_weight) || 0) + (parseFloat(tx.cewek_weight) || 0);
+            const metalSpec = tx.cowok_active ? (tx.cowok_material || 'AU750_YG') : (tx.cewek_material || 'AU750_YG');
+            const ringSizes = [tx.cowok_active ? `P:${tx.cowok_size || '-'}` : '', tx.cewek_active ? `W:${tx.cewek_size || '-'}` : ''].filter(Boolean).join(' / ');
+            const chosenModel = document.getElementById('rep-model-code')?.value || '';
+            const woPayload = {
+                spk_id: `SPK-${tx.repair_number}`,
+                order_type: isB2b ? 'PRE_ORDER_B2B' : 'PRE_ORDER',
+                source_order_id: tx.repair_number,
+                production_path: prodPath,
+                model_code: chosenModel || `CUST-${tx.customer_name ? tx.customer_name.slice(0, 6).toUpperCase().replace(/\s+/g, '') : 'ORD'}`,
+                ring_size: ringSizes || '-',
+                metal_type: metalSpec,
+                target_weight_gr: Number(totalWeight.toFixed(3)),
+                deadline: tx.deadline || '',
+                status: 'QUEUED',
+                created_at: new Date().toISOString()
+            };
+            await saveLocalData('work_orders', woPayload);
+            await queueSyncTask('SAVE_WORK_ORDER', woPayload);
+
+            const gemId = document.getElementById('rep-gemstone-id')?.value || '';
+            const gemPcs = parseInt(document.getElementById('rep-gemstone-pcs')?.value, 10) || 0;
+            if (gemId && gemPcs > 0) {
+                const stonePayload = {
+                    usage_id: `STN-${Date.now().toString().slice(-6)}`,
+                    spk_id: woPayload.spk_id,
+                    gemstone_id: gemId,
+                    qty_pcs: gemPcs,
+                    broken_pcs: 0,
+                    status: 'ALLOCATED',
+                    recorded_at: new Date().toISOString()
+                };
+                await saveLocalData('spk_stone_usages', stonePayload);
+                await queueSyncTask('SAVE_STONE_USAGE', stonePayload);
+            }
+            showToast(`Order ${tx.repair_number} tersimpan & SPK Produksi (${prodPath}) otomatis diterbitkan!`, 'success');
+        } else {
+            showToast(`Order / Repair ${tx.repair_number} berhasil disimpan di sistem lokal!`, 'success');
+        }
 
         // Reset and refresh
         resetForm();
@@ -10391,3 +10438,329 @@ async function submitPublicAction(actionType) {
     }
 }
 window.submitPublicAction = submitPublicAction;
+
+// ============================================================================
+// SECTION 23: MODAL CRUD MASTER DATA SEKUNDER (MODEL, BATU, SUSUT, PRICING TIER)
+// ============================================================================
+
+function showProductModelModal() {
+    const modal = document.getElementById('product-model-modal');
+    if (modal) modal.classList.remove('hidden');
+}
+window.showProductModelModal = showProductModelModal;
+
+async function submitProductModel(e) {
+    if (e) e.preventDefault();
+    const modelCode = document.getElementById('mdl-code')?.value.trim().toUpperCase();
+    const modelName = document.getElementById('mdl-name')?.value.trim();
+    const metalType = document.getElementById('mdl-metal')?.value.trim() || 'AU750_YG';
+    const estWeight = parseFloat(document.getElementById('mdl-weight')?.value) || 0;
+    const rhinoUrl = document.getElementById('mdl-rhino')?.value.trim() || '';
+    if (!modelCode || !modelName) {
+        showToast('Kode model dan nama desain wajib diisi.', 'warning');
+        return;
+    }
+    const payload = {
+        model_code: modelCode,
+        model_name: modelName,
+        default_metal_id: metalType,
+        est_weight_gr: Number(estWeight.toFixed(3)),
+        rhino_file_url: rhinoUrl,
+        updated_at: new Date().toISOString()
+    };
+    await saveLocalData('master_product_models', payload);
+    await queueSyncTask('SAVE_MASTER_RECORD', { table: 'master_product_models', record: payload });
+    document.getElementById('product-model-modal')?.classList.add('hidden');
+    showToast(`Model ${modelCode} berhasil disimpan ke Katalog BOM.`, 'success');
+    await refreshAllData();
+    runBackgroundSync();
+}
+window.submitProductModel = submitProductModel;
+
+function showGemstoneModal() {
+    const modal = document.getElementById('gemstone-modal');
+    if (modal) modal.classList.remove('hidden');
+}
+window.showGemstoneModal = showGemstoneModal;
+
+async function submitGemstone(e) {
+    if (e) e.preventDefault();
+    const gemName = document.getElementById('gem-name')?.value.trim();
+    const gemType = document.getElementById('gem-type')?.value || 'DIAMOND';
+    const sizeSpec = document.getElementById('gem-size')?.value.trim() || '';
+    const carat = parseFloat(document.getElementById('gem-carat')?.value) || 0;
+    const pcs = parseInt(document.getElementById('gem-pcs')?.value, 10) || 0;
+    const avgHpp = Math.round(parseFloat(document.getElementById('gem-hpp')?.value) || 0);
+    if (!gemName) {
+        showToast('Nama batu permata wajib diisi.', 'warning');
+        return;
+    }
+    const gemId = `GEM-${Date.now().toString().slice(-6)}`;
+    const payload = {
+        gemstone_id: gemId,
+        gemstone_name: gemName,
+        gem_type: gemType,
+        size_mm: sizeSpec,
+        carat_total: Number(carat.toFixed(3)),
+        stock_pcs: pcs,
+        avg_hpp_idr: avgHpp,
+        updated_at: new Date().toISOString()
+    };
+    await saveLocalData('master_gemstones', payload);
+    await queueSyncTask('SAVE_MASTER_RECORD', { table: 'master_gemstones', record: payload });
+    document.getElementById('gemstone-modal')?.classList.add('hidden');
+    showToast(`Master Batu ${gemName} berhasil disimpan.`, 'success');
+    await refreshAllData();
+    runBackgroundSync();
+}
+window.submitGemstone = submitGemstone;
+
+function showShrinkageRuleModal() {
+    const modal = document.getElementById('shrinkage-rule-modal');
+    if (modal) modal.classList.remove('hidden');
+}
+window.showShrinkageRuleModal = showShrinkageRuleModal;
+
+async function submitShrinkageRule(e) {
+    if (e) e.preventDefault();
+    const processPath = document.getElementById('shr-process')?.value || 'CASTING';
+    const maxLoss = parseFloat(document.getElementById('shr-loss')?.value) || 0;
+    const scaleTol = parseFloat(document.getElementById('shr-tol')?.value) || 0;
+    const ruleId = `RULE-${processPath}-${Date.now().toString().slice(-4)}`;
+    const payload = {
+        rule_id: ruleId,
+        process_path: processPath,
+        max_loss_pct: Number(maxLoss.toFixed(2)),
+        scale_tolerance_gr: Number(scaleTol.toFixed(3)),
+        updated_at: new Date().toISOString()
+    };
+    await saveLocalData('master_shrinkage_rules', payload);
+    await queueSyncTask('SAVE_MASTER_RECORD', { table: 'master_shrinkage_rules', record: payload });
+    document.getElementById('shrinkage-rule-modal')?.classList.add('hidden');
+    showToast(`Aturan susut ${processPath} berhasil disimpan.`, 'success');
+    await refreshAllData();
+    runBackgroundSync();
+}
+window.submitShrinkageRule = submitShrinkageRule;
+
+function showPricingTierModal() {
+    const modal = document.getElementById('pricing-tier-modal');
+    if (modal) modal.classList.remove('hidden');
+}
+window.showPricingTierModal = showPricingTierModal;
+
+async function submitPricingTier(e) {
+    if (e) e.preventDefault();
+    const tierCode = document.getElementById('pt-code')?.value || 'RETAIL_STD';
+    const markupPct = parseFloat(document.getElementById('pt-markup')?.value) || 0;
+    const roundUnit = parseInt(document.getElementById('pt-round')?.value, 10) || 1000;
+    const payload = {
+        tier_code: tierCode,
+        metal_markup_pct: Number(markupPct.toFixed(2)),
+        rounding_unit_idr: roundUnit,
+        updated_at: new Date().toISOString()
+    };
+    await saveLocalData('pricing_tiers', payload);
+    await queueSyncTask('SAVE_MASTER_RECORD', { table: 'pricing_tiers', record: payload });
+    document.getElementById('pricing-tier-modal')?.classList.add('hidden');
+    showToast(`Pricing Tier ${tierCode} berhasil diperbarui.`, 'success');
+    await refreshAllData();
+    runBackgroundSync();
+}
+window.submitPricingTier = submitPricingTier;
+
+// Expose procurement handlers explicitly on window
+window.showProcurementModal = showProcurementModal;
+window.populateProcurementItems = populateProcurementItems;
+window.executeProcurementSubmit = executeProcurementSubmit;
+
+function populateOrderCatalogDropdowns() {
+    const modelSel = document.getElementById('rep-model-code');
+    if (modelSel) {
+        const prev = modelSel.value;
+        const models = State.masterData?.master_product_models || [];
+        const frag = document.createDocumentFragment();
+        frag.appendChild(createDomEl('option', { value: '', text: '-- Desain Custom / Tidak dari Katalog --' }));
+        models.forEach((m) => {
+            frag.appendChild(
+                createDomEl('option', {
+                    value: m.model_code,
+                    text: `${m.model_code} — ${m.model_name || '-'} (~${m.est_weight_gr || 0} gr)`
+                })
+            );
+        });
+        modelSel.replaceChildren(frag);
+        if (prev) modelSel.value = prev;
+    }
+
+    const gemSel = document.getElementById('rep-gemstone-id');
+    if (gemSel) {
+        const prevGem = gemSel.value;
+        const gems = State.masterData?.master_gemstones || [];
+        const fragG = document.createDocumentFragment();
+        fragG.appendChild(createDomEl('option', { value: '', text: '-- Tanpa Batu / Bawaan --' }));
+        gems.forEach((g) => {
+            fragG.appendChild(
+                createDomEl('option', {
+                    value: g.gemstone_id || g.gemstone_name,
+                    text: `${g.gemstone_name} (${g.gem_type || 'GEM'}, Stok: ${g.stock_pcs || 0} pcs)`
+                })
+            );
+        });
+        gemSel.replaceChildren(fragG);
+        if (prevGem) gemSel.value = prevGem;
+    }
+}
+window.populateOrderCatalogDropdowns = populateOrderCatalogDropdowns;
+
+function onOrderCategoryChange() {
+    const cat = document.getElementById('rep-order-category')?.value || 'REPAIR_SERVICE';
+    const hint = document.getElementById('rep-order-category-hint');
+    if (!hint) return;
+    const hints = {
+        REPAIR_SERVICE: 'Mode Repair / Servis: untuk resize, poles, atau ubah model cincin yang sudah ada.',
+        PO_CASTING: 'Order Baru Casting: sistem otomatis membuatkan SPK Produksi jalur Cetak Cor di Workshop.',
+        PO_HANDMADE: 'Order Baru Handmade: sistem otomatis membuatkan SPK Produksi jalur Tempa Manual di Workshop.',
+        PO_B2B: 'Order Baru B2B: pesanan grosir / toko mitra, otomatis membuatkan SPK Produksi jalur B2B.'
+    };
+    hint.textContent = hints[cat] || hints.REPAIR_SERVICE;
+}
+window.onOrderCategoryChange = onOrderCategoryChange;
+
+function onOrderModelSelect() {
+    const code = document.getElementById('rep-model-code')?.value;
+    if (!code) return;
+    const models = State.masterData?.master_product_models || [];
+    const found = models.find((m) => m.model_code === code);
+    if (!found) return;
+    const estW = parseFloat(found.est_weight_gr) || 0;
+    const cowokActive = document.getElementById('ring-cowok-active')?.checked;
+    const cewekActive = document.getElementById('ring-cewek-active')?.checked;
+    if (estW > 0) {
+        if (cowokActive && document.getElementById('cowok-weight') && !document.getElementById('cowok-weight').value) {
+            document.getElementById('cowok-weight').value = estW;
+        } else if (cewekActive && document.getElementById('cewek-weight') && !document.getElementById('cewek-weight').value) {
+            document.getElementById('cewek-weight').value = estW;
+        }
+    }
+    showToast(`Model ${found.model_code} dipilih (Estimasi ${estW} gr, logam ${found.default_metal_id || '-'}).`, 'info');
+}
+window.onOrderModelSelect = onOrderModelSelect;
+
+function showBranchPartnerModal() {
+    document.getElementById('branch-partner-modal')?.classList.remove('hidden');
+}
+window.showBranchPartnerModal = showBranchPartnerModal;
+
+async function submitBranchPartner(e) {
+    if (e) e.preventDefault();
+    const partnerId = document.getElementById('bp-id')?.value.trim().toUpperCase();
+    const partnerType = document.getElementById('bp-type')?.value || 'RETAIL_BRANCH';
+    const partnerName = document.getElementById('bp-name')?.value.trim();
+    const creditLimit = Math.round(parseFloat(document.getElementById('bp-limit')?.value) || 0);
+    const email = document.getElementById('bp-email')?.value.trim() || '';
+    if (!partnerId || !partnerName) {
+        showToast('Kode dan nama cabang/mitra wajib diisi.', 'warning');
+        return;
+    }
+    const payload = {
+        partner_id: partnerId,
+        partner_type: partnerType,
+        partner_name: partnerName,
+        credit_limit_idr: creditLimit,
+        contact_email: email
+    };
+    await queueSyncTask('SAVE_MASTER_RECORD', { table: 'branches_and_partners', record: payload });
+    document.getElementById('branch-partner-modal')?.classList.add('hidden');
+    showToast(`Cabang / Mitra ${partnerName} berhasil disimpan.`, 'success');
+    runBackgroundSync();
+}
+window.submitBranchPartner = submitBranchPartner;
+
+function showSkuSpecModal() {
+    document.getElementById('sku-spec-modal')?.classList.remove('hidden');
+}
+window.showSkuSpecModal = showSkuSpecModal;
+
+async function submitSkuSpec(e) {
+    if (e) e.preventDefault();
+    const skuCode = document.getElementById('spec-sku')?.value.trim().toUpperCase();
+    const tierCode = document.getElementById('spec-tier')?.value || 'RETAIL_STD';
+    const laborIdr = Math.round(parseFloat(document.getElementById('spec-labor')?.value) || 0);
+    const labIdr = Math.round(parseFloat(document.getElementById('spec-lab')?.value) || 0);
+    if (!skuCode) {
+        showToast('Kode SKU / Model wajib diisi.', 'warning');
+        return;
+    }
+    const payload = {
+        spec_id: `SPEC-${skuCode}`,
+        sku_code: skuCode,
+        metal_id: tierCode,
+        net_weight_gr: 0,
+        stone_cost_idr: 0,
+        labor_cost_idr: laborIdr,
+        lab_cert_fee_idr: labIdr
+    };
+    await saveLocalData('sku_specifications', payload);
+    await queueSyncTask('SAVE_MASTER_RECORD', { table: 'sku_specifications', record: payload });
+    document.getElementById('sku-spec-modal')?.classList.add('hidden');
+    showToast(`Spesifikasi harga SKU ${skuCode} berhasil disimpan.`, 'success');
+    await refreshAllData();
+    runBackgroundSync();
+}
+window.submitSkuSpec = submitSkuSpec;
+
+function showManualJournalModal() {
+    document.getElementById('manual-journal-modal')?.classList.remove('hidden');
+}
+window.showManualJournalModal = showManualJournalModal;
+
+async function submitManualJournal(e) {
+    if (e) e.preventDefault();
+    const memo = document.getElementById('mj-memo')?.value.trim();
+    const dRaw = document.getElementById('mj-debit-coa')?.value.trim();
+    const cRaw = document.getElementById('mj-credit-coa')?.value.trim();
+    const amount = Math.round(parseFloat(document.getElementById('mj-amount')?.value) || 0);
+    const weight = parseFloat(document.getElementById('mj-weight')?.value) || 0;
+    if (!memo || !dRaw || !cRaw || amount <= 0) {
+        showToast('Mohon lengkapi memo, akun Debit, akun Kredit, dan nominal (> 0).', 'warning');
+        return;
+    }
+    const [dCode, ...dNameParts] = dRaw.split(' ');
+    const [cCode, ...cNameParts] = cRaw.split(' ');
+    const docId = `MJ-${Date.now().toString().slice(-6)}`;
+    const payload = {
+        header: {
+            date: new Date().toISOString(),
+            event_type: 'MANUAL_ADJUSTMENT',
+            source_doc_id: docId,
+            description: memo,
+            created_by: State.currentUser?.username || 'finance'
+        },
+        lines: [
+            {
+                account_code: dCode,
+                account_name: dNameParts.join(' ') || dCode,
+                debit_idr: amount,
+                credit_idr: 0,
+                debit_weight_gr: weight,
+                credit_weight_gr: 0,
+                memo
+            },
+            {
+                account_code: cCode,
+                account_name: cNameParts.join(' ') || cCode,
+                debit_idr: 0,
+                credit_idr: amount,
+                debit_weight_gr: 0,
+                credit_weight_gr: weight,
+                memo
+            }
+        ]
+    };
+    await queueSyncTask('POST_MANUAL_JOURNAL', payload);
+    document.getElementById('manual-journal-modal')?.classList.add('hidden');
+    showToast(`Jurnal Penyesuaian ${docId} (${formatRupiah(amount)}) dikirim ke Buku Besar.`, 'success');
+    runBackgroundSync();
+}
+window.submitManualJournal = submitManualJournal;

@@ -463,7 +463,7 @@
                                 <i class="fa-solid fa-table-list"></i> Histori Transaksi & Monitoring
                             </button>
                             <button class="admin-tab-btn" data-tab="tab-sales-form" id="tab-btn-sales-form">
-                                <i class="fa-solid fa-circle-plus"></i> Formulir Input / Edit Repair
+                                <i class="fa-solid fa-circle-plus"></i> Formulir Order Baru &amp; Repair
                             </button>
                             <button class="admin-tab-btn" data-tab="tab-sales-pos-b2b" id="tab-btn-sales-pos-b2b">
                                 <i class="fa-solid fa-cash-register"></i> Dynamic Pricing, POS, B2B &amp; Buyback
@@ -552,9 +552,9 @@
                                 <div class="premium-card">
                                     <div class="form-header-toolbar">
                                         <div>
-                                            <h3 id="sales-form-heading"><i class="fa-solid fa-file-signature"></i> Formulir Data Repair Cincin</h3>
+                                            <h3 id="sales-form-heading"><i class="fa-solid fa-file-signature"></i> Formulir Order Baru (PO / B2B) &amp; Repair</h3>
                                             <p style="font-size: 13px; color: var(--text-muted)">
-                                                Input data perbaikan cincin cowok/cewek, kalkulasi biaya otomatis, dan kelola histori transaksi.
+                                                Input lengkap Order Baru (Pre-Order Handmade, Casting, B2B) maupun Repair Cincin, kalkulasi biaya, &amp; portal tracking.
                                             </p>
                                         </div>
                                         <button type="button" class="premium-btn btn-sec font-compact" id="btn-back-to-history">
@@ -605,6 +605,42 @@
                                             class="readonly-input"
                                             placeholder="Nama Store & Sales"
                                         />
+                                    </div>
+                                    <div class="form-group">
+                                        <label for="rep-order-category"
+                                            ><i class="fa-solid fa-tags"></i> Kategori Order / Proyek</label
+                                        >
+                                        <select id="rep-order-category" onchange="onOrderCategoryChange()">
+                                            <option value="REPAIR_SERVICE">Repair / Servis Cincin (Resize, Poles, Ubah Model)</option>
+                                            <option value="PO_CASTING">Order Baru — Pre-Order Casting (Cetak Cor)</option>
+                                            <option value="PO_HANDMADE">Order Baru — Pre-Order Handmade (Tempa Manual)</option>
+                                            <option value="PO_B2B">Order Baru — Pre-Order B2B / Toko Mitra</option>
+                                        </select>
+                                        <small id="rep-order-category-hint" style="display:block; margin-top:4px; color:var(--text-muted); font-size:11.5px;">
+                                            Pilih jenis layanan: untuk Order Baru (PO), sistem otomatis membuatkan SPK Produksi di Workshop.
+                                        </small>
+                                    </div>
+                                </div>
+
+                                <div class="form-row-two" id="rep-catalog-bom-row" style="background: rgba(197, 168, 92, 0.06); padding: 12px; border-radius: 8px; border: 1px dashed var(--primary-color); margin-bottom: 16px;">
+                                    <div class="form-group" style="margin-bottom:0;">
+                                        <label for="rep-model-code"><i class="fa-solid fa-ring"></i> Pilih Model Katalog (Opsional — Auto-Isi)</label>
+                                        <select id="rep-model-code" onchange="onOrderModelSelect()">
+                                            <option value="">-- Desain Custom / Tidak dari Katalog --</option>
+                                        </select>
+                                        <small style="display:block; margin-top:4px; color:var(--text-muted); font-size:11px;">Jika dipilih, kadar logam &amp; estimasi berat otomatis terisi ke form.</small>
+                                    </div>
+                                    <div class="form-group" style="margin-bottom:0; display:grid; grid-template-columns: 2fr 1fr; gap:8px;">
+                                        <div>
+                                            <label for="rep-gemstone-id"><i class="fa-solid fa-gem"></i> Batu Permata (Opsional)</label>
+                                            <select id="rep-gemstone-id">
+                                                <option value="">-- Tanpa Batu / Bawaan --</option>
+                                            </select>
+                                        </div>
+                                        <div>
+                                            <label for="rep-gemstone-pcs">Jumlah (Pcs)</label>
+                                            <input type="number" id="rep-gemstone-pcs" min="0" step="1" value="0" />
+                                        </div>
                                     </div>
                                 </div>
 
@@ -1172,6 +1208,12 @@
                                             <button type="button" class="premium-btn btn-sec font-compact" onclick="showDailyRateModal()">
                                                 <i class="fa-solid fa-chart-line"></i> Update Kurs Harian
                                             </button>
+                                            <button type="button" class="premium-btn btn-sec font-compact" onclick="showPricingTierModal()">
+                                                <i class="fa-solid fa-percent"></i> Atur Pricing Tier
+                                            </button>
+                                            <button type="button" class="premium-btn btn-sec font-compact" onclick="showSkuSpecModal()">
+                                                <i class="fa-solid fa-sliders"></i> Spesifikasi Harga SKU
+                                            </button>
                                             <button type="button" class="premium-btn btn-sec font-compact" onclick="showFinishedSkuModal()">
                                                 <i class="fa-solid fa-barcode"></i> Daftar Barcode SKU
                                             </button>
@@ -1389,6 +1431,9 @@
                                         <option value="PRODUCTION_SETTLEMENT">PRODUCTION_SETTLEMENT (Produksi)</option>
                                         <option value="PROCUREMENT_RESTOCK">PROCUREMENT_RESTOCK (Pengadaan)</option>
                                     </select>
+                                    <button type="button" class="premium-btn font-compact" onclick="showManualJournalModal()">
+                                        <i class="fa-solid fa-pen-to-square"></i> Input Jurnal Penyesuaian
+                                    </button>
                                 </div>
                             </div>
                             <div class="table-scroll-container">
@@ -1895,7 +1940,17 @@
                         </table>
                     </div>
 
-                    <h4 style="margin: 0 0 8px 0; font-size: 13.5px;"><i class="fa-solid fa-sliders"></i> Master Aturan Susut &amp; Kalibrasi (<code>master_shrinkage_rules</code>)</h4>
+                    <div style="display:flex; justify-content:space-between; align-items:center; margin: 0 0 8px 0; flex-wrap:wrap; gap:8px;">
+                        <h4 style="margin: 0; font-size: 13.5px;"><i class="fa-solid fa-sliders"></i> Master Aturan Susut &amp; Kalibrasi (<code>master_shrinkage_rules</code>)</h4>
+                        <div style="display:flex; gap:8px;">
+                            <button type="button" class="premium-btn btn-sec btn-sm font-compact" onclick="showProductModelModal()">
+                                <i class="fa-solid fa-ring"></i> + Tambah Model Katalog
+                            </button>
+                            <button type="button" class="premium-btn btn-sec btn-sm font-compact" onclick="showShrinkageRuleModal()">
+                                <i class="fa-solid fa-sliders"></i> + Aturan Susut
+                            </button>
+                        </div>
+                    </div>
                     <div class="table-scroll-container">
                         <table class="premium-table font-compact" id="table-shrinkage-rules">
                             <thead>
@@ -1967,6 +2022,9 @@
                                             </p>
                                         </div>
                                         <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                                            <button class="premium-btn btn-sec font-compact" onclick="showBranchPartnerModal()">
+                                                <i class="fa-solid fa-store"></i> + Cabang / Mitra B2B
+                                            </button>
                                             <button class="premium-btn btn-sec font-compact" onclick="showStockTransferModal()">
                                                 <i class="fa-solid fa-right-left"></i> Transfer Stok Antar-Cabang
                                             </button>
@@ -2163,7 +2221,12 @@
                                     </table>
                                 </div>
 
-                                <h4 style="margin: 0 0 10px 0; font-size: 14px;"><i class="fa-solid fa-gem"></i> Master Batu Permata (Berlian &amp; Zircon)</h4>
+                                <div style="display:flex; justify-content:space-between; align-items:center; margin: 0 0 10px 0; flex-wrap:wrap; gap:8px;">
+                                    <h4 style="margin: 0; font-size: 14px;"><i class="fa-solid fa-gem"></i> Master Batu Permata (Berlian &amp; Zircon)</h4>
+                                    <button type="button" class="premium-btn btn-sec btn-sm font-compact" onclick="showGemstoneModal()">
+                                        <i class="fa-solid fa-plus"></i> Tambah Batu Permata
+                                    </button>
+                                </div>
                                 <div class="premium-card" style="padding: 0; overflow-x: auto; margin-bottom: 20px;">
                                     <table class="premium-table font-compact" id="table-master-gemstones">
                                         <thead>
@@ -4137,6 +4200,205 @@
                 </div>
                 <div class="modal-footer">
                     <button class="premium-btn btn-sec" onclick="closeQrScannerModal()">Tutup Kamera</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- 6K. MASTER DATA SEKUNDER MODALS (MODEL, GEMSTONE, SHRINKAGE RULE, PRICING TIER) -->
+        <div id="product-model-modal" class="modal-overlay hidden">
+            <div class="modal-card modal-small">
+                <div class="modal-header">
+                    <h2><i class="fa-solid fa-ring"></i> Tambah Model Katalog Produk</h2>
+                    <button class="modal-close-btn" onclick="document.getElementById('product-model-modal').classList.add('hidden')">&times;</button>
+                </div>
+                <div class="modal-body">
+                    <div class="form-group" style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+                        <div><label for="mdl-code">Kode Model</label><input type="text" id="mdl-code" placeholder="SOL-002" /></div>
+                        <div><label for="mdl-name">Nama Model</label><input type="text" id="mdl-name" placeholder="Solitaire Twist" /></div>
+                    </div>
+                    <div class="form-group" style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+                        <div><label for="mdl-metal">Logam Default</label><select id="mdl-metal"></select></div>
+                        <div><label for="mdl-weight">Estimasi Berat Dasar (gr)</label><input type="number" id="mdl-weight" step="0.001" min="0" value="3.500" /></div>
+                    </div>
+                    <div class="form-group">
+                        <label for="mdl-rhino">Link File 3D Rhino (Opsional)</label>
+                        <input type="text" id="mdl-rhino" placeholder="https://drive.google.com/..." />
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button class="premium-btn btn-sec" onclick="document.getElementById('product-model-modal').classList.add('hidden')">Batal</button>
+                    <button class="premium-btn" onclick="submitProductModel()">Simpan Model</button>
+                </div>
+            </div>
+        </div>
+
+        <div id="gemstone-modal" class="modal-overlay hidden">
+            <div class="modal-card modal-small">
+                <div class="modal-header">
+                    <h2><i class="fa-solid fa-gem"></i> Tambah Master Batu Permata</h2>
+                    <button class="modal-close-btn" onclick="document.getElementById('gemstone-modal').classList.add('hidden')">&times;</button>
+                </div>
+                <div class="modal-body">
+                    <div class="form-group" style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+                        <div><label for="gem-name">Nama Batu</label><input type="text" id="gem-name" placeholder="Berlian Eropa 0.10ct" /></div>
+                        <div>
+                            <label for="gem-type">Tipe</label>
+                            <select id="gem-type"><option value="DIAMOND">DIAMOND</option><option value="ZIRCON">ZIRCON</option><option value="MOISSANITE">MOISSANITE</option></select>
+                        </div>
+                    </div>
+                    <div class="form-group" style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:8px;">
+                        <div><label for="gem-size">Ukuran (mm)</label><input type="text" id="gem-size" placeholder="3.00" /></div>
+                        <div><label for="gem-carat">Stok Carat</label><input type="number" id="gem-carat" step="0.001" min="0" value="0" /></div>
+                        <div><label for="gem-pcs">Stok Pcs</label><input type="number" id="gem-pcs" min="0" value="0" /></div>
+                    </div>
+                    <div class="form-group">
+                        <label for="gem-hpp">HPP per Carat (Rp)</label>
+                        <input type="number" id="gem-hpp" step="1000" min="0" value="0" />
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button class="premium-btn btn-sec" onclick="document.getElementById('gemstone-modal').classList.add('hidden')">Batal</button>
+                    <button class="premium-btn" onclick="submitGemstone()">Simpan Batu Permata</button>
+                </div>
+            </div>
+        </div>
+
+        <div id="shrinkage-rule-modal" class="modal-overlay hidden">
+            <div class="modal-card modal-small">
+                <div class="modal-header">
+                    <h2><i class="fa-solid fa-sliders"></i> Tambah / Ubah Aturan Susut</h2>
+                    <button class="modal-close-btn" onclick="document.getElementById('shrinkage-rule-modal').classList.add('hidden')">&times;</button>
+                </div>
+                <div class="modal-body">
+                    <div class="form-group" style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+                        <div>
+                            <label for="shr-process">Jalur Proses</label>
+                            <select id="shr-process"><option value="CASTING">CASTING</option><option value="HANDMADE">HANDMADE</option><option value="REPAIR">REPAIR</option></select>
+                        </div>
+                        <div>
+                            <label for="shr-loss">Maks Susut (%)</label>
+                            <input type="number" id="shr-loss" step="0.1" min="0" value="4.0" />
+                        </div>
+                    </div>
+                    <div class="form-group">
+                        <label for="shr-tol">Toleransi Kalibrasi Timbangan (gr)</label>
+                        <input type="number" id="shr-tol" step="0.001" min="0" value="0.020" />
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button class="premium-btn btn-sec" onclick="document.getElementById('shrinkage-rule-modal').classList.add('hidden')">Batal</button>
+                    <button class="premium-btn" onclick="submitShrinkageRule()">Simpan Aturan Susut</button>
+                </div>
+            </div>
+        </div>
+
+        <div id="pricing-tier-modal" class="modal-overlay hidden">
+            <div class="modal-card modal-small">
+                <div class="modal-header">
+                    <h2><i class="fa-solid fa-percent"></i> Atur Pricing Tier</h2>
+                    <button class="modal-close-btn" onclick="document.getElementById('pricing-tier-modal').classList.add('hidden')">&times;</button>
+                </div>
+                <div class="modal-body">
+                    <div class="form-group">
+                        <label for="pt-code">Kode Tier</label>
+                        <select id="pt-code"><option value="RETAIL_STD">RETAIL_STD</option><option value="B2B_OUTRIGHT">B2B_OUTRIGHT</option><option value="B2B_CONSIGN">B2B_CONSIGN</option></select>
+                    </div>
+                    <div class="form-group" style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+                        <div><label for="pt-markup">Markup Logam (%)</label><input type="number" id="pt-markup" step="1" min="0" value="25" /></div>
+                        <div><label for="pt-round">Pembulatan (Rp)</label><input type="number" id="pt-round" step="500" min="0" value="5000" /></div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button class="premium-btn btn-sec" onclick="document.getElementById('pricing-tier-modal').classList.add('hidden')">Batal</button>
+                    <button class="premium-btn" onclick="submitPricingTier()">Simpan Pricing Tier</button>
+                </div>
+            </div>
+        </div>
+
+        <div id="branch-partner-modal" class="modal-overlay hidden">
+            <div class="modal-card modal-small">
+                <div class="modal-header">
+                    <h2><i class="fa-solid fa-store"></i> Tambah Cabang / Mitra B2B</h2>
+                    <button class="modal-close-btn" onclick="document.getElementById('branch-partner-modal').classList.add('hidden')">&times;</button>
+                </div>
+                <div class="modal-body">
+                    <p style="font-size:12px; color:var(--text-muted); margin-bottom:10px;">Daftarkan cabang toko retail, gudang pusat, atau mitra toko B2B (beli putus / konsinyasi).</p>
+                    <div class="form-group" style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+                        <div><label for="bp-id">Kode Cabang/Mitra</label><input type="text" id="bp-id" placeholder="B2B-SBY-01" /></div>
+                        <div>
+                            <label for="bp-type">Tipe</label>
+                            <select id="bp-type">
+                                <option value="RETAIL_BRANCH">Cabang Retail Sendiri</option>
+                                <option value="B2B_OUTRIGHT">Mitra B2B (Beli Putus)</option>
+                                <option value="B2B_CONSIGN">Mitra B2B (Konsinyasi)</option>
+                                <option value="CENTER_VAULT">Gudang / Brankas Pusat</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="form-group">
+                        <label for="bp-name">Nama Cabang / Toko Mitra</label>
+                        <input type="text" id="bp-name" placeholder="Contoh: Toko Emas Sejahtera Surabaya" />
+                    </div>
+                    <div class="form-group" style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+                        <div><label for="bp-limit">Plafon Kredit B2B (Rp)</label><input type="number" id="bp-limit" min="0" step="100000" value="0" /></div>
+                        <div><label for="bp-email">Email Kontak (Opsional)</label><input type="email" id="bp-email" placeholder="mitra@toko.com" /></div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button class="premium-btn btn-sec" onclick="document.getElementById('branch-partner-modal').classList.add('hidden')">Batal</button>
+                    <button class="premium-btn" onclick="submitBranchPartner()">Simpan Cabang / Mitra</button>
+                </div>
+            </div>
+        </div>
+
+        <div id="sku-spec-modal" class="modal-overlay hidden">
+            <div class="modal-card modal-small">
+                <div class="modal-header">
+                    <h2><i class="fa-solid fa-sliders"></i> Spesifikasi Harga SKU</h2>
+                    <button class="modal-close-btn" onclick="document.getElementById('sku-spec-modal').classList.add('hidden')">&times;</button>
+                </div>
+                <div class="modal-body">
+                    <p style="font-size:12px; color:var(--text-muted); margin-bottom:10px;">Atur komponen biaya tambahan (ongkos tukang &amp; sertifikat lab) untuk menghitung harga jual otomatis.</p>
+                    <div class="form-group" style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+                        <div><label for="spec-sku">Kode SKU / Model</label><input type="text" id="spec-sku" placeholder="SKU-SOL-01" /></div>
+                        <div><label for="spec-tier">Pricing Tier</label><select id="spec-tier"><option value="RETAIL_STD">RETAIL_STD</option><option value="B2B_OUTRIGHT">B2B_OUTRIGHT</option><option value="B2B_CONSIGN">B2B_CONSIGN</option></select></div>
+                    </div>
+                    <div class="form-group" style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+                        <div><label for="spec-labor">Upah Tukang Standar (Rp)</label><input type="number" id="spec-labor" min="0" step="10000" value="350000" /></div>
+                        <div><label for="spec-lab">Biaya Lab / Sertifikat (Rp)</label><input type="number" id="spec-lab" min="0" step="10000" value="0" /></div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button class="premium-btn btn-sec" onclick="document.getElementById('sku-spec-modal').classList.add('hidden')">Batal</button>
+                    <button class="premium-btn" onclick="submitSkuSpec()">Simpan Spesifikasi</button>
+                </div>
+            </div>
+        </div>
+
+        <div id="manual-journal-modal" class="modal-overlay hidden">
+            <div class="modal-card modal-small">
+                <div class="modal-header">
+                    <h2><i class="fa-solid fa-pen-to-square"></i> Input Jurnal Penyesuaian</h2>
+                    <button class="modal-close-btn" onclick="document.getElementById('manual-journal-modal').classList.add('hidden')">&times;</button>
+                </div>
+                <div class="modal-body">
+                    <p style="font-size:12px; color:var(--text-muted); margin-bottom:10px;">Catat penyesuaian saldo (misal selisih kas, beban operasional, atau koreksi stok) secara berimbang Debit = Kredit.</p>
+                    <div class="form-group">
+                        <label for="mj-memo">Keterangan / Memo Jurnal</label>
+                        <input type="text" id="mj-memo" placeholder="Contoh: Penyesuaian beban listrik workshop Desember" />
+                    </div>
+                    <div class="form-group" style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+                        <div><label for="mj-debit-coa">Akun Debit (COA)</label><input type="text" id="mj-debit-coa" placeholder="6-1900 Beban Operasional" /></div>
+                        <div><label for="mj-credit-coa">Akun Kredit (COA)</label><input type="text" id="mj-credit-coa" placeholder="1-1101 Kas &amp; Bank" /></div>
+                    </div>
+                    <div class="form-group" style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+                        <div><label for="mj-amount">Nominal (Rp)</label><input type="number" id="mj-amount" min="1" step="1000" placeholder="500000" /></div>
+                        <div><label for="mj-weight">Berat Logam (Gram, Opsional)</label><input type="number" id="mj-weight" min="0" step="0.001" value="0" /></div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button class="premium-btn btn-sec" onclick="document.getElementById('manual-journal-modal').classList.add('hidden')">Batal</button>
+                    <button class="premium-btn" onclick="submitManualJournal()">Posting Jurnal Seimbang</button>
                 </div>
             </div>
         </div>
