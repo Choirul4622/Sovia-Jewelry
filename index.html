@@ -505,6 +505,9 @@
                                                 <option value="Completed">Selesai (Completed)</option>
                                             </select>
                                         </div>
+                                        <button type="button" class="premium-btn font-compact" onclick="openReadyStockRestockModal()">
+                                            <i class="fa-solid fa-boxes-stacked"></i> + SPK Restock Ready Stock
+                                        </button>
                                     </div>
 
                                     <!-- History Table -->
@@ -1356,6 +1359,9 @@
                             <button class="spk-view-tab-btn" id="btn-acc-tab-audit" onclick="switchAccountingSubTab('audit')">
                                 <i class="fa-solid fa-shield-halved"></i> Log Audit SHA-256
                             </button>
+                            <button class="spk-view-tab-btn" id="btn-acc-tab-reports" onclick="switchAccountingSubTab('reports')">
+                                <i class="fa-solid fa-chart-pie"></i> Laporan Keuangan &amp; COA
+                            </button>
                         </div>
 
                         <div id="pane-acc-repairs" class="premium-card">
@@ -1523,6 +1529,53 @@
                                     <tbody>
                                         <tr><td colspan="7" style="text-align:center; color:var(--text-muted);">Belum ada jejak audit tercatat.</td></tr>
                                     </tbody>
+                                </table>
+                            </div>
+                        </div>
+
+                        <div id="pane-acc-reports" class="premium-card hidden">
+                            <div class="section-card-toolbar" style="margin-bottom: 14px;">
+                                <div>
+                                    <h3 style="margin-bottom: 4px"><i class="fa-solid fa-chart-pie"></i> Ringkasan Laba Rugi &amp; Neraca Saldo per Akun COA</h3>
+                                    <p style="font-size: 13px; color: var(--text-muted)">
+                                        Agregasi otomatis seluruh baris Buku Besar Dual-Satuan (Rupiah &amp; Gramasi) dikelompokkan berdasarkan kode akun COA.
+                                    </p>
+                                </div>
+                                <button type="button" class="premium-btn btn-sec font-compact" onclick="renderAccountingReportsTab()">
+                                    <i class="fa-solid fa-rotate"></i> Hitung Ulang Laporan
+                                </button>
+                            </div>
+                            <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); gap:12px; margin-bottom:16px;">
+                                <div class="premium-card" style="padding:12px;">
+                                    <div style="font-size:11.5px; color:var(--text-muted);">Total Aset (1-*)</div>
+                                    <strong id="rep-kpi-assets" style="font-size:16px; color:var(--primary-color);">Rp 0</strong>
+                                </div>
+                                <div class="premium-card" style="padding:12px;">
+                                    <div style="font-size:11.5px; color:var(--text-muted);">Kewajiban &amp; Ekuitas (2-*/3-*)</div>
+                                    <strong id="rep-kpi-liab" style="font-size:16px;">Rp 0</strong>
+                                </div>
+                                <div class="premium-card" style="padding:12px;">
+                                    <div style="font-size:11.5px; color:var(--text-muted);">Total Pendapatan (4-*/7-*)</div>
+                                    <strong id="rep-kpi-rev" style="font-size:16px; color:var(--green);">Rp 0</strong>
+                                </div>
+                                <div class="premium-card" style="padding:12px;">
+                                    <div style="font-size:11.5px; color:var(--text-muted);">Laba / Rugi Bersih</div>
+                                    <strong id="rep-kpi-net" style="font-size:16px;">Rp 0</strong>
+                                </div>
+                            </div>
+                            <div class="table-scroll-container">
+                                <table class="premium-table font-compact" id="table-acc-trial-balance">
+                                    <thead>
+                                        <tr>
+                                            <th>Kode COA</th>
+                                            <th>Nama Akun</th>
+                                            <th>Total Debit (Rp)</th>
+                                            <th>Total Kredit (Rp)</th>
+                                            <th>Saldo Akhir (Rp)</th>
+                                            <th>Saldo Logam (gr)</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody></tbody>
                                 </table>
                             </div>
                         </div>
@@ -1940,6 +1993,24 @@
                         </table>
                     </div>
 
+                    <h4 style="margin: 0 0 8px 0; font-size: 13.5px;"><i class="fa-solid fa-scale-unbalanced"></i> Audit &amp; Pelunasan Piutang Susut Pengrajin (<code>1-3102</code>)</h4>
+                    <div class="table-scroll-container" style="margin-bottom: 20px;">
+                        <table class="premium-table font-compact" id="table-shrinkage-audits">
+                            <thead>
+                                <tr>
+                                    <th>ID SPK</th>
+                                    <th>Order / Repair</th>
+                                    <th>Pengrajin</th>
+                                    <th>Susut (%)</th>
+                                    <th>Piutang Susut (Rp)</th>
+                                    <th>Status</th>
+                                    <th style="width:130px; text-align:center;">Aksi</th>
+                                </tr>
+                            </thead>
+                            <tbody></tbody>
+                        </table>
+                    </div>
+
                     <div style="display:flex; justify-content:space-between; align-items:center; margin: 0 0 8px 0; flex-wrap:wrap; gap:8px;">
                         <h4 style="margin: 0; font-size: 13.5px;"><i class="fa-solid fa-sliders"></i> Master Aturan Susut &amp; Kalibrasi (<code>master_shrinkage_rules</code>)</h4>
                         <div style="display:flex; gap:8px;">
@@ -2222,6 +2293,27 @@
                                 </div>
 
                                 <div style="display:flex; justify-content:space-between; align-items:center; margin: 0 0 10px 0; flex-wrap:wrap; gap:8px;">
+                                    <h4 style="margin: 0; font-size: 14px;"><i class="fa-solid fa-shield-halved"></i> Antrean Persetujuan Mutasi Brankas (Maker-Checker)</h4>
+                                    <span style="font-size:12px; color:var(--text-muted);">Mutasi keluar brankas wajib disetujui Owner / Kepala Gudang</span>
+                                </div>
+                                <div class="premium-card" style="padding: 0; overflow-x: auto; margin-bottom: 20px;">
+                                    <table class="premium-table font-compact" id="table-vault-mutations-pending">
+                                        <thead>
+                                            <tr>
+                                                <th>ID Request</th>
+                                                <th>Mutasi / Lot</th>
+                                                <th>Pemohon</th>
+                                                <th>Status</th>
+                                                <th style="width: 150px; text-align:center;">Aksi</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            <tr><td colspan="5" style="text-align:center; color:var(--text-muted);">Tidak ada mutasi brankas menunggu persetujuan.</td></tr>
+                                        </tbody>
+                                    </table>
+                                </div>
+
+                                <div style="display:flex; justify-content:space-between; align-items:center; margin: 0 0 10px 0; flex-wrap:wrap; gap:8px;">
                                     <h4 style="margin: 0; font-size: 14px;"><i class="fa-solid fa-gem"></i> Master Batu Permata (Berlian &amp; Zircon)</h4>
                                     <button type="button" class="premium-btn btn-sec btn-sm font-compact" onclick="showGemstoneModal()">
                                         <i class="fa-solid fa-plus"></i> Tambah Batu Permata
@@ -2467,6 +2559,7 @@
                         <div class="admin-tab-bar" id="admin-sub-tab-bar">
                             <button class="admin-tab-btn active" data-tab="tab-users" data-category="org"><i class="fa-solid fa-user-shield"></i> Manajemen User</button>
                             <button class="admin-tab-btn" data-tab="tab-stores" data-category="org"><i class="fa-solid fa-store"></i> Store & Sales</button>
+                            <button class="admin-tab-btn" data-tab="tab-branches-partners" data-category="org"><i class="fa-solid fa-building"></i> Cabang &amp; Mitra B2B</button>
                             <button class="admin-tab-btn" data-tab="tab-catalog" data-category="catalog"><i class="fa-solid fa-gem"></i> Katalog Barang & Jasa</button>
                             <button class="admin-tab-btn" data-tab="tab-metals" data-category="manufacturing"><i class="fa-solid fa-ring"></i> Bahan Logam</button>
                             <button class="admin-tab-btn" data-tab="tab-repairs" data-category="catalog"><i class="fa-solid fa-screwdriver-wrench"></i> Manajemen Repair</button>
@@ -2518,6 +2611,32 @@
                                             <th>Alamat</th>
                                             <th>Telepon / WA</th>
                                             <th style="width: 130px; text-align: center">Aksi</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody></tbody>
+                                </table>
+                            </div>
+
+                            <!-- Sub-tab 2B: Cabang & Mitra B2B -->
+                            <div class="admin-tab-pane" id="tab-branches-partners">
+                                <div class="admin-pane-header">
+                                    <div>
+                                        <h3>Daftar Cabang Retail, Gudang Pusat &amp; Mitra B2B</h3>
+                                        <p style="font-size:12px; color:var(--text-muted); margin-top:2px;">Digunakan untuk tujuan Transfer Stok Antar-Cabang, POS Multi-Cabang, dan Faktur B2B (Putus / Konsinyasi).</p>
+                                    </div>
+                                    <button class="premium-btn btn-sec font-compact" onclick="showBranchPartnerModal()">
+                                        <i class="fa-solid fa-plus"></i> Tambah Cabang / Mitra B2B
+                                    </button>
+                                </div>
+                                <table class="premium-table font-compact" id="table-admin-branches">
+                                    <thead>
+                                        <tr>
+                                            <th>Kode</th>
+                                            <th>Tipe</th>
+                                            <th>Nama Cabang / Mitra</th>
+                                            <th>Plafon Kredit (Rp)</th>
+                                            <th>Email Kontak</th>
+                                            <th style="width: 100px; text-align: center">Aksi</th>
                                         </tr>
                                     </thead>
                                     <tbody></tbody>
@@ -3699,11 +3818,17 @@
                 <div class="modal-body">
                     <div class="form-group">
                         <label for="pos-type">Jenis Transaksi</label>
-                        <select id="pos-type">
+                        <select id="pos-type" onchange="onPosRefOrderChange()">
                             <option value="READY_STOCK_SALE">READY_STOCK_SALE (Penjualan Ready Stock)</option>
                             <option value="PRE_ORDER_DP">PRE_ORDER_DP (Uang Muka PO)</option>
                             <option value="PRE_ORDER_SETTLEMENT">PRE_ORDER_SETTLEMENT (Pelunasan PO)</option>
                             <option value="FORFEIT_PO">FORFEIT_PO (Hangus DP 7-1201)</option>
+                        </select>
+                    </div>
+                    <div class="form-group" id="pos-ref-order-group">
+                        <label for="pos-ref-order">Pilih Order PO / Repair (Opsional — Auto-Isi Pelunasan / Hangus DP)</label>
+                        <select id="pos-ref-order" onchange="onPosRefOrderChange()">
+                            <option value="">-- Tidak Terkait Order Lama / Transaksi Baru --</option>
                         </select>
                     </div>
                     <div class="form-group" style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
@@ -3712,14 +3837,16 @@
                             <input type="text" id="pos-customer" placeholder="Nama customer" />
                         </div>
                         <div>
-                            <label for="pos-sku">Barcode SKU (Opsional - Auto-Fill Harga)</label>
+                            <label for="pos-sku">Barcode SKU (Scan QR / Tambah Keranjang)</label>
                             <div style="display:flex; gap:6px;">
                                 <input type="text" id="pos-sku" list="dl-sku-available" placeholder="Scan / Pilih SKU tersedia" style="flex:1;" />
                                 <button type="button" class="premium-btn btn-sec btn-sm" onclick="openQrScannerForInput('pos-sku')" title="Scan QR SKU"><i class="fa-solid fa-qrcode"></i></button>
+                                <button type="button" class="premium-btn btn-sm" onclick="addPosCartItem()" title="Tambah ke Keranjang Multi-SKU">+</button>
                             </div>
                             <datalist id="dl-sku-available"></datalist>
                         </div>
                     </div>
+                    <div id="pos-cart-list" style="margin-bottom:10px; font-size:12px;"></div>
                     <div class="form-group" style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
                         <div>
                             <label for="pos-total">Total Tagihan (Rp)</label>
@@ -3764,8 +3891,18 @@
                     </div>
                     <div class="form-group">
                         <label for="b2b-partner">ID / Nama Mitra B2B</label>
-                        <input type="text" id="b2b-partner" placeholder="Misal: MITRA-TOKO-A" />
+                        <input type="text" id="b2b-partner" list="dl-b2b-partners" placeholder="Misal: MITRA-TOKO-A" />
+                        <datalist id="dl-b2b-partners"></datalist>
                     </div>
+                    <div class="form-group">
+                        <label for="b2b-sku">Tambah SKU ke Faktur B2B (Opsional — Scan QR Multi-SKU)</label>
+                        <div style="display:flex; gap:6px;">
+                            <input type="text" id="b2b-sku" list="dl-sku-available" placeholder="Scan / Pilih SKU tersedia" style="flex:1;" />
+                            <button type="button" class="premium-btn btn-sec btn-sm" onclick="openQrScannerForInput('b2b-sku')" title="Scan QR SKU"><i class="fa-solid fa-qrcode"></i></button>
+                            <button type="button" class="premium-btn btn-sm" onclick="addB2bCartItem()" title="Tambah SKU ke Faktur">+</button>
+                        </div>
+                    </div>
+                    <div id="b2b-cart-list" style="margin-bottom:10px; font-size:12px;"></div>
                     <div class="form-group" style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
                         <div>
                             <label for="b2b-total">Total Faktur (Rp)</label>
@@ -3850,12 +3987,18 @@
                     <div class="form-group" style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
                         <div>
                             <label for="hr-name">Nama Karyawan / Tukang</label>
-                            <input type="text" id="hr-name" />
+                            <input type="text" id="hr-name" list="dl-hr-craftsmen" placeholder="Pilih atau ketik nama..." />
+                            <datalist id="dl-hr-craftsmen"></datalist>
                         </div>
                         <div>
                             <label for="hr-role">Jabatan / Divisi</label>
                             <input type="text" id="hr-role" placeholder="Misal: Tukang / Sales" />
                         </div>
+                    </div>
+                    <div style="margin-bottom:10px;">
+                        <button type="button" class="premium-btn btn-sec btn-sm font-compact" onclick="autoCalcPayrollForPerson()" style="width:100%;">
+                            <i class="fa-solid fa-wand-magic-sparkles"></i> Hitung Otomatis Borongan &amp; Potongan Susut Tukang
+                        </button>
                     </div>
                     <div class="form-group" style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
                         <div>
@@ -4586,6 +4729,12 @@
                             >Sistem akan otomatis menghitung proporsi berat dan modal bahan murni yang
                             dibutuhkan.</small
                         >
+                    </div>
+
+                    <div id="melt-vault-lots-box" style="margin-bottom: 14px; padding: 10px; border: 1px dashed var(--border-color); border-radius: 6px;">
+                        <strong style="font-size: 12.5px;"><i class="fa-solid fa-vault"></i> Ambil dari Lot Brankas Pusat (Opsional — Multi-Lot)</strong>
+                        <p style="font-size: 11.5px; color: var(--text-muted); margin: 3px 0 8px 0;">Centang lot brankas yang dilebur agar saldo lot terpotong otomatis.</p>
+                        <div id="melt-vault-lots-list" style="display:flex; flex-direction:column; gap:6px; max-height:140px; overflow-y:auto;"></div>
                     </div>
 
                     <div

@@ -58,14 +58,15 @@ const State = {
         b2b_invoice_items: [],
         buyback_returns: [],
         assets_and_consumables: [],
-        hr_employees_and_payroll: []
+        hr_employees_and_payroll: [],
+        branches_and_partners: []
     }
 };
 
 // --- CONFIGURATIONS ---
 const CONFIG = {
     DB_NAME: 'SoviaRepairDB',
-    DB_VERSION: 9,
+    DB_VERSION: 10,
     // Google Apps Script Deploy URL
     GAS_API_URL:
         'https://script.google.com/macros/s/AKfycbwaJsUPiuxnwVt2Rn_ALJrkUK8aaWwu7E5Z2F7cKkc8s5kuDCyiuif-PKs3dkUY1GJEvw/exec'
@@ -206,7 +207,8 @@ function initDatabase() {
                 { name: 'b2b_invoice_items', key: 'item_id' },
                 { name: 'buyback_returns', key: 'buyback_id' },
                 { name: 'assets_and_consumables', key: 'asset_id' },
-                { name: 'hr_employees_and_payroll', key: 'payroll_id' }
+                { name: 'hr_employees_and_payroll', key: 'payroll_id' },
+                { name: 'branches_and_partners', key: 'partner_id' }
             ];
 
             masterStores.forEach((store) => {
@@ -623,7 +625,8 @@ async function pullDataFromServer() {
                 b2b_invoice_items: data.b2b_invoice_items,
                 buyback_returns: data.buyback_returns,
                 assets_and_consumables: data.assets_and_consumables,
-                hr_employees_and_payroll: data.hr_employees_and_payroll
+                hr_employees_and_payroll: data.hr_employees_and_payroll,
+                branches_and_partners: data.branches_and_partners
             };
 
             for (const storeName in masterStores) {
@@ -718,6 +721,7 @@ async function loadAllMasterDataToCache() {
         State.masterData.buyback_returns = (await getLocalData('buyback_returns')) || [];
         State.masterData.assets_and_consumables = (await getLocalData('assets_and_consumables')) || [];
         State.masterData.hr_employees_and_payroll = (await getLocalData('hr_employees_and_payroll')) || [];
+        State.masterData.branches_and_partners = (await getLocalData('branches_and_partners')) || [];
         if (typeof populateOrderCatalogDropdowns === 'function') populateOrderCatalogDropdowns();
     } catch (e) {
         console.error('Gagal membaca master cache: ', e);
@@ -3808,6 +3812,11 @@ async function renderAdminPanels() {
         await renderSprint2VaultTables();
     }
 
+    // Tahap 1: Cabang & Mitra B2B
+    if (typeof renderBranchesPartnersTable === 'function') {
+        await renderBranchesPartnersTable();
+    }
+
     // Sprint 3: Casting Trees, QA/QC Inspections & Shrinkage Rules
     if (typeof renderSprint3ProductionTables === 'function') {
         await renderSprint3ProductionTables();
@@ -6536,7 +6545,7 @@ function insertMention(username) {
 // 12. MELTING JOB (SPK PELEBURAN) CONTROLLER
 // ==========================================================================
 
-function showMeltingJobModal() {
+async function showMeltingJobModal() {
     const modal = document.getElementById('melting-job-modal');
     const select = document.getElementById('melt-metal-id');
     const display = document.getElementById('melt-formula-display');
@@ -6550,6 +6559,48 @@ function showMeltingJobModal() {
     display.classList.add('hidden');
     inputGroup.classList.add('hidden');
     calcBreakdown.classList.add('hidden');
+
+    // Populate active Vault Lots checklist
+    const lotsBox = document.getElementById('melt-vault-lots-list');
+    if (lotsBox) {
+        const lots = ((await getLocalData('vault_inventory_lots')) || []).filter(
+            (l) => l.status !== 'DEPLETED' && (parseFloat(l.remaining_weight_gr) || 0) > 0
+        );
+        if (lots.length === 0) {
+            lotsBox.replaceChildren(
+                createDomEl('span', { text: 'Belum ada lot brankas aktif.', style: { fontSize: '11.5px', color: 'var(--text-muted)' } })
+            );
+        } else {
+            const frag = document.createDocumentFragment();
+            lots.forEach((l) => {
+                const rem = (parseFloat(l.remaining_weight_gr) || 0).toFixed(3);
+                const row = createDomEl('div', {
+                    style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', fontSize: '12px' },
+                    children: [
+                        createDomEl('label', {
+                            style: { display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer', margin: '0' },
+                            children: [
+                                createDomEl('input', { type: 'checkbox', className: 'melt-lot-cb', dataset: { lotId: l.lot_id } }),
+                                createDomEl('span', { text: `${l.lot_id} (${l.metal_or_gem_id} — Sisa ${rem} gr)` })
+                            ]
+                        }),
+                        createDomEl('input', {
+                            type: 'number',
+                            className: 'melt-lot-qty',
+                            dataset: { lotId: l.lot_id },
+                            placeholder: 'gr',
+                            step: '0.001',
+                            min: '0',
+                            max: rem,
+                            style: { width: '78px', padding: '3px 6px', fontSize: '11.5px' }
+                        })
+                    ]
+                });
+                frag.appendChild(row);
+            });
+            lotsBox.replaceChildren(frag);
+        }
+    }
 
     // Populate Select based on available Formulas
     if (!State.masterData.formulas || !State.masterData.metals) {
@@ -6708,6 +6759,14 @@ document.getElementById('btn-save-melting')?.addEventListener('click', async () 
         return;
     }
 
+    const selectedLots = [];
+    document.querySelectorAll('.melt-lot-cb:checked').forEach((cb) => {
+        const lid = cb.dataset.lotId;
+        const qtyInput = document.querySelector(`.melt-lot-qty[data-lot-id="${lid}"]`);
+        const usedGr = parseFloat(qtyInput?.value) || 0;
+        if (lid && usedGr > 0) selectedLots.push({ lot_id: lid, gram: usedGr });
+    });
+
     const jobId = 'MLT-' + new Date().getTime(); // Temporary ID, backend can overwrite or keep
     const costPerGram = totalCost / yieldWeight;
 
@@ -6716,12 +6775,26 @@ document.getElementById('btn-save-melting')?.addEventListener('click', async () 
         date: new Date().toISOString(),
         metal_id: mId,
         input_raw_json: JSON.stringify(inputRawJson),
+        selected_vault_lots_json: JSON.stringify(selectedLots),
         total_input_cost: totalCost,
         yield_gram: yieldWeight,
         shrinkage_gram: targetWeight - yieldWeight,
         cost_per_gram: costPerGram,
         recorded_by: State.currentUser.username
     };
+
+    // Deduct selected VaultInventoryLots locally
+    if (selectedLots.length > 0) {
+        const vaultLots = (await getLocalData('vault_inventory_lots')) || [];
+        for (const sl of selectedLots) {
+            const vl = vaultLots.find((x) => x.lot_id === sl.lot_id);
+            if (vl) {
+                vl.remaining_weight_gr = Math.max(0, Math.round(((parseFloat(vl.remaining_weight_gr) || 0) - sl.gram) * 1000) / 1000);
+                if (vl.remaining_weight_gr <= 0) vl.status = 'DEPLETED';
+                await saveLocalData('vault_inventory_lots', vl);
+            }
+        }
+    }
 
     // 1. Simpan ke master_meltingjobs
     await saveLocalData('master_meltingjobs', payload);
@@ -8422,7 +8495,8 @@ function switchAccountingSubTab(tabName) {
         repairs: { btn: 'btn-acc-tab-repairs', pane: 'pane-acc-repairs' },
         ledger: { btn: 'btn-acc-tab-ledger', pane: 'pane-acc-ledger' },
         periods: { btn: 'btn-acc-tab-periods', pane: 'pane-acc-periods' },
-        audit: { btn: 'btn-acc-tab-audit', pane: 'pane-acc-audit' }
+        audit: { btn: 'btn-acc-tab-audit', pane: 'pane-acc-audit' },
+        reports: { btn: 'btn-acc-tab-reports', pane: 'pane-acc-reports' }
     };
     Object.keys(map).forEach((k) => {
         const b = document.getElementById(map[k].btn);
@@ -8433,8 +8507,88 @@ function switchAccountingSubTab(tabName) {
     if (tabName === 'ledger') renderAccountingLedgerTab();
     if (tabName === 'periods') renderAccountingPeriodsTab();
     if (tabName === 'audit') renderAccountingAuditTab();
+    if (tabName === 'reports') renderAccountingReportsTab();
 }
 window.switchAccountingSubTab = switchAccountingSubTab;
+
+async function renderAccountingReportsTab() {
+    const tbody = document.querySelector('#table-acc-trial-balance tbody');
+    if (!tbody) return;
+    const lines = (await getLocalData('master_journal_lines')) || [];
+    const canSeeHpp = hasHppAccess();
+    const map = {};
+    lines.forEach((ln) => {
+        const code = String(ln.account_code || '0-0000').trim();
+        if (!map[code]) {
+            map[code] = {
+                code,
+                name: ln.account_name || code,
+                debitIdr: 0,
+                creditIdr: 0,
+                debitGr: 0,
+                creditGr: 0
+            };
+        }
+        map[code].debitIdr += parseFloat(ln.debit_idr) || 0;
+        map[code].creditIdr += parseFloat(ln.credit_idr) || 0;
+        map[code].debitGr += parseFloat(ln.debit_weight_gr) || 0;
+        map[code].creditGr += parseFloat(ln.credit_weight_gr) || 0;
+    });
+
+    const accounts = Object.values(map).sort((a, b) => a.code.localeCompare(b.code));
+    let totalAssets = 0;
+    let totalLiabEq = 0;
+    let totalRev = 0;
+    let totalExp = 0;
+
+    accounts.forEach((a) => {
+        const netDr = a.debitIdr - a.creditIdr;
+        const netCr = a.creditIdr - a.debitIdr;
+        if (a.code.startsWith('1-')) totalAssets += netDr;
+        else if (a.code.startsWith('2-') || a.code.startsWith('3-')) totalLiabEq += netCr;
+        else if (a.code.startsWith('4-') || a.code.startsWith('7-')) totalRev += netCr;
+        else if (a.code.startsWith('5-') || a.code.startsWith('6-')) totalExp += netDr;
+    });
+
+    const netProfit = totalRev - totalExp;
+    const setKpi = (id, val) => {
+        const el = document.getElementById(id);
+        if (el) el.textContent = canSeeHpp ? formatRupiah(Math.round(val)) : 'Rp •••';
+    };
+    setKpi('rep-kpi-assets', totalAssets);
+    setKpi('rep-kpi-liab', totalLiabEq);
+    setKpi('rep-kpi-rev', totalRev);
+    setKpi('rep-kpi-net', netProfit);
+    const netEl = document.getElementById('rep-kpi-net');
+    if (netEl) netEl.style.color = netProfit >= 0 ? 'var(--green)' : 'var(--red)';
+
+    if (accounts.length === 0) {
+        renderEmptyTableRow(tbody, 6, 'Belum ada data jurnal untuk menyusun Neraca Saldo.');
+        return;
+    }
+
+    const frag = document.createDocumentFragment();
+    accounts.forEach((a) => {
+        const netIdr = a.code.startsWith('1-') || a.code.startsWith('5-') || a.code.startsWith('6-')
+            ? a.debitIdr - a.creditIdr
+            : a.creditIdr - a.debitIdr;
+        const netGr = a.debitGr - a.creditGr;
+        frag.appendChild(
+            createDomEl('tr', {
+                children: [
+                    createDomEl('td', { children: [createDomEl('strong', { text: a.code })] }),
+                    createDomEl('td', { text: a.name }),
+                    createDomEl('td', { text: canSeeHpp ? formatRupiah(Math.round(a.debitIdr)) : 'Rp •••' }),
+                    createDomEl('td', { text: canSeeHpp ? formatRupiah(Math.round(a.creditIdr)) : 'Rp •••' }),
+                    createDomEl('td', { children: [createDomEl('strong', { text: canSeeHpp ? formatRupiah(Math.round(netIdr)) : 'Rp •••' })] }),
+                    createDomEl('td', { text: `${netGr.toFixed(3)} gr` })
+                ]
+            })
+        );
+    });
+    tbody.replaceChildren(frag);
+}
+window.renderAccountingReportsTab = renderAccountingReportsTab;
 
 async function renderAccountingLedgerTab() {
     const tbody = document.querySelector('#table-acc-journal-lines tbody');
@@ -8758,6 +8912,10 @@ async function renderSprint2VaultTables() {
             hpBody.replaceChildren(frag);
         }
     }
+
+    if (typeof renderPendingVaultApprovals === 'function') {
+        await renderPendingVaultApprovals();
+    }
 }
 window.renderSprint2VaultTables = renderSprint2VaultTables;
 
@@ -8865,6 +9023,20 @@ async function submitVaultMutation() {
 
     await saveLocalData('vault_ledger_mutations', payload);
     await queueSyncTask('SAVE_VAULT_MUTATION', payload);
+    if (direction === 'OUT') {
+        const appr = {
+            id: `APPR-${payload.mutation_id}`,
+            record_type: 'MAKER_CHECKER',
+            period_code: new Date().toISOString().slice(0, 7),
+            target_table: 'VaultLedgerMutations',
+            target_id: `${payload.mutation_id} (${payload.weight_gr.toFixed(3)} gr)`,
+            requested_by: payload.recorded_by || 'staff',
+            approved_by: '',
+            status: 'PENDING'
+        };
+        await saveLocalData('master_approval_periods', appr);
+        await queueSyncTask('CREATE_APPROVAL_REQUEST', appr);
+    }
     document.getElementById('vault-mutation-modal')?.classList.add('hidden');
     showToast(`Mutasi brankas ${direction} ${payload.weight_gr.toFixed(3)} gr dicatat.`, 'success');
     await renderSprint2VaultTables();
@@ -9121,6 +9293,10 @@ async function renderSprint3ProductionTables() {
             shrBody.replaceChildren(frag);
         }
     }
+
+    if (typeof renderShrinkageAuditsTable === 'function') {
+        await renderShrinkageAuditsTable();
+    }
 }
 window.renderSprint3ProductionTables = renderSprint3ProductionTables;
 
@@ -9158,11 +9334,26 @@ async function showCastingTreeModal() {
     const chkBox = document.getElementById('ct-wo-checklist');
     if (chkBox) {
         const txs = (await getLocalData('repair_transactions')) || [];
+        const wos = (await getLocalData('work_orders')) || [];
+        const queuedWos = wos.filter((w) => ['QUEUED', 'OPEN'].includes(w.status || 'QUEUED') && (w.production_path || 'CASTING') === 'CASTING');
         const activeList = txs.filter((t) => String(t.production_status) !== 'Completed').slice(-30).reverse();
-        if (activeList.length === 0) {
+        if (queuedWos.length === 0 && activeList.length === 0) {
             chkBox.replaceChildren(createDomEl('div', { text: 'Tidak ada SPK aktif.', style: { color: 'var(--text-muted)' } }));
         } else {
             const frag = document.createDocumentFragment();
+            queuedWos.forEach((w) => {
+                const wKey = w.spk_id || w.wo_id;
+                const cb = createDomEl('input', { className: 'ct-wo-cb' });
+                cb.type = 'checkbox';
+                cb.value = wKey;
+                cb.style.width = 'auto';
+                cb.style.marginRight = '6px';
+                const lbl = createDomEl('label', {
+                    style: { display: 'flex', alignItems: 'center', marginBottom: '4px', fontWeight: '600', cursor: 'pointer', color: 'var(--primary-color)' },
+                    children: [cb, document.createTextNode(`[SPK ${w.order_type || 'PO'}] ${wKey} — ${w.model_code || w.model_id || '-'} (${w.target_weight_gr || 0} gr)`)]
+                });
+                frag.appendChild(lbl);
+            });
             activeList.forEach((t) => {
                 const cb = createDomEl('input', { className: 'ct-wo-cb' });
                 cb.type = 'checkbox';
@@ -9171,7 +9362,7 @@ async function showCastingTreeModal() {
                 cb.style.marginRight = '6px';
                 const lbl = createDomEl('label', {
                     style: { display: 'flex', alignItems: 'center', marginBottom: '4px', fontWeight: 'normal', cursor: 'pointer' },
-                    children: [cb, document.createTextNode(`${t.repair_number} — ${t.customer_name || '-'}`)]
+                    children: [cb, document.createTextNode(`[Repair] ${t.repair_number} — ${t.customer_name || '-'}`)]
                 });
                 frag.appendChild(lbl);
             });
@@ -9219,6 +9410,16 @@ async function submitCastingTree() {
     };
 
     await saveLocalData('casting_trees', payload);
+    if (selectedItems.length > 0) {
+        const wos = (await getLocalData('work_orders')) || [];
+        for (const item of selectedItems) {
+            const wo = wos.find((w) => (w.spk_id || w.wo_id) === item.wo_id);
+            if (wo) {
+                wo.status = 'IN_CASTING';
+                await saveLocalData('work_orders', wo);
+            }
+        }
+    }
     await queueSyncTask('SAVE_CASTING_TREE', payload);
     document.getElementById('casting-tree-modal')?.classList.add('hidden');
     showToast(`Pohon cor ${payload.tree_id} berhasil dicatat.`, 'success');
@@ -9494,7 +9695,11 @@ async function submitDailyRate() {
 }
 window.submitDailyRate = submitDailyRate;
 
+let PosCartState = [];
+let B2bCartState = [];
+
 async function showPosOrderModal() {
+    PosCartState = [];
     const skus = (await getLocalData('finished_goods_skus')) || [];
     const dl = document.getElementById('dl-sku-available');
     if (dl) {
@@ -9506,10 +9711,30 @@ async function showPosOrderModal() {
         });
         dl.replaceChildren(frag);
     }
+    const refSel = document.getElementById('pos-ref-order');
+    if (refSel) {
+        const txs = (await getLocalData('repair_transactions')) || [];
+        const fragRef = document.createDocumentFragment();
+        fragRef.appendChild(createDomEl('option', { value: '', text: '-- Tidak Terkait Order Lama / Transaksi Baru --' }));
+        txs.filter((t) => (parseFloat(t.remaining_payment) || 0) > 0 || (t.order_category && t.order_category !== 'REPAIR_SERVICE'))
+            .slice(-40)
+            .reverse()
+            .forEach((t) => {
+                fragRef.appendChild(
+                    createDomEl('option', {
+                        value: t.repair_number,
+                        text: `${t.repair_number} — ${t.customer_name || '-'} (Sisa: ${formatRupiah(t.remaining_payment || 0)})`
+                    })
+                );
+            });
+        refSel.replaceChildren(fragRef);
+        refSel.value = '';
+    }
     const skuInp = document.getElementById('pos-sku');
     if (skuInp && !skuInp.dataset.boundAutoFill) {
         skuInp.dataset.boundAutoFill = '1';
         skuInp.addEventListener('change', async () => {
+            if (PosCartState.length > 0) return;
             const allSkus = (await getLocalData('finished_goods_skus')) || [];
             const match = allSkus.find((x) => x.sku_barcode === skuInp.value.trim());
             if (match && match.locked_price_idr) {
@@ -9524,9 +9749,84 @@ async function showPosOrderModal() {
     document.getElementById('pos-addon').value = '0';
     document.getElementById('pos-affiliator').value = '';
     if (document.getElementById('pos-email')) document.getElementById('pos-email').value = '';
+    renderPosCartList();
     document.getElementById('pos-order-modal')?.classList.remove('hidden');
 }
 window.showPosOrderModal = showPosOrderModal;
+
+async function onPosRefOrderChange() {
+    const refNo = document.getElementById('pos-ref-order')?.value || '';
+    if (!refNo) return;
+    const txs = (await getLocalData('repair_transactions')) || [];
+    const tx = txs.find((t) => t.repair_number === refNo);
+    if (!tx) return;
+    const orderType = document.getElementById('pos-type')?.value || 'PRE_ORDER_SETTLEMENT';
+    document.getElementById('pos-customer').value = tx.customer_name || '';
+    if (document.getElementById('pos-email')) document.getElementById('pos-email').value = tx.customer_email || '';
+    const amount = orderType === 'FORFEIT_PO' ? (parseFloat(tx.total_dp) || 0) : (parseFloat(tx.remaining_payment) || parseFloat(tx.total_cost) || 0);
+    document.getElementById('pos-total').value = Math.round(amount);
+}
+window.onPosRefOrderChange = onPosRefOrderChange;
+
+async function addPosCartItem() {
+    const skuCode = document.getElementById('pos-sku')?.value.trim();
+    if (!skuCode) {
+        showToast('Scan atau pilih barcode SKU terlebih dahulu.', 'warning');
+        return;
+    }
+    if (PosCartState.some((x) => x.sku_barcode === skuCode)) {
+        showToast(`SKU ${skuCode} sudah ada di keranjang.`, 'warning');
+        return;
+    }
+    const allSkus = (await getLocalData('finished_goods_skus')) || [];
+    const match = allSkus.find((x) => x.sku_barcode === skuCode);
+    const price = match ? Math.round(parseFloat(match.locked_price_idr) || 0) : (parseFloat(document.getElementById('pos-total')?.value) || 0);
+    PosCartState.push({
+        sku_barcode: skuCode,
+        item_name: match ? `${match.model_id || skuCode} (${match.weight_gr || 0} gr)` : skuCode,
+        qty: 1,
+        unit_price_idr: price,
+        addon_packaging_idr: 0,
+        subtotal_idr: price
+    });
+    document.getElementById('pos-sku').value = '';
+    renderPosCartList();
+}
+window.addPosCartItem = addPosCartItem;
+
+function renderPosCartList() {
+    const box = document.getElementById('pos-cart-list');
+    if (!box) return;
+    if (PosCartState.length === 0) {
+        box.replaceChildren();
+        return;
+    }
+    const frag = document.createDocumentFragment();
+    let sum = 0;
+    PosCartState.forEach((item, idx) => {
+        sum += item.subtotal_idr;
+        const rmBtn = createDomEl('button', { type: 'button', className: 'premium-btn btn-sec btn-sm', text: '×', style: { padding: '1px 6px', fontSize: '11px' } });
+        rmBtn.addEventListener('click', () => {
+            PosCartState.splice(idx, 1);
+            renderPosCartList();
+        });
+        frag.appendChild(
+            createDomEl('div', {
+                style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '4px 8px', border: '1px solid var(--border-color)', borderRadius: '6px', marginBottom: '4px' },
+                children: [
+                    createDomEl('span', { text: `${item.sku_barcode} — ${item.item_name}` }),
+                    createDomEl('div', {
+                        style: { display: 'flex', alignItems: 'center', gap: '8px' },
+                        children: [createDomEl('strong', { text: formatRupiah(item.subtotal_idr) }), rmBtn]
+                    })
+                ]
+            })
+        );
+    });
+    box.replaceChildren(frag);
+    const addon = parseFloat(document.getElementById('pos-addon')?.value) || 0;
+    document.getElementById('pos-total').value = Math.round(sum + addon);
+}
 
 async function submitPosOrder() {
     const orderType = document.getElementById('pos-type')?.value || 'READY_STOCK_SALE';
@@ -9536,6 +9836,7 @@ async function submitPosOrder() {
     const addonIdr = parseFloat(document.getElementById('pos-addon')?.value) || 0;
     const affCode = document.getElementById('pos-affiliator')?.value.trim() || '';
     const custEmail = document.getElementById('pos-email')?.value.trim() || '';
+    const refOrder = document.getElementById('pos-ref-order')?.value || '';
 
     if (totalIdr <= 0) {
         showToast('Total tagihan POS harus > 0.', 'warning');
@@ -9544,6 +9845,15 @@ async function submitPosOrder() {
     const actor = State.currentUser ? State.currentUser.username : 'kasir';
     const branchId = State.currentUser ? State.currentUser.store_code : 'CENTER';
     const orderId = `POS-${Date.now()}`;
+    const items =
+        PosCartState.length > 0
+            ? PosCartState.map((it, idx) => ({
+                  ...it,
+                  addon_packaging_idr: idx === 0 ? Math.round(addonIdr) : 0,
+                  subtotal_idr: idx === 0 ? Math.round(it.unit_price_idr + addonIdr) : it.subtotal_idr
+              }))
+            : [{ sku_barcode: sku || refOrder, item_name: sku || refOrder || orderType, qty: 1, unit_price_idr: Math.round(totalIdr - addonIdr), addon_packaging_idr: Math.round(addonIdr), subtotal_idr: Math.round(totalIdr) }];
+
     const payload = {
         order_id: orderId,
         date: new Date().toISOString(),
@@ -9558,9 +9868,37 @@ async function submitPosOrder() {
         customer_email: custEmail,
         tracking_token: 'TRK-' + Math.random().toString(36).slice(2, 10).toUpperCase(),
         portal_base_url: window.location.origin + window.location.pathname,
-        items: [{ sku_barcode: sku, item_name: sku || orderType, qty: 1, unit_price_idr: Math.round(totalIdr - addonIdr), addon_packaging_idr: Math.round(addonIdr), subtotal_idr: Math.round(totalIdr) }]
+        items
     };
     await saveLocalData('sales_orders_pos', payload);
+
+    // Mark sold SKUs locally
+    const allSkus = (await getLocalData('finished_goods_skus')) || [];
+    for (const it of items) {
+        if (!it.sku_barcode) continue;
+        const m = allSkus.find((x) => x.sku_barcode === it.sku_barcode);
+        if (m) {
+            m.status = 'SOLD';
+            await saveLocalData('finished_goods_skus', m);
+        }
+    }
+
+    // Update referenced PO payment/status if selected
+    if (refOrder) {
+        const txs = (await getLocalData('repair_transactions')) || [];
+        const refTx = txs.find((t) => t.repair_number === refOrder);
+        if (refTx) {
+            if (orderType === 'PRE_ORDER_SETTLEMENT') {
+                refTx.remaining_payment = 0;
+                refTx.status = 'Completed';
+            } else if (orderType === 'FORFEIT_PO') {
+                refTx.status = 'Forfeited';
+            }
+            await saveLocalData('repair_transactions', refTx);
+            await queueSyncTask('UPDATE_REPAIR', refTx);
+        }
+    }
+
     await queueSyncTask('SAVE_POS_ORDER', payload);
     document.getElementById('pos-order-modal')?.classList.add('hidden');
     showToast(`Transaksi POS ${orderId} tersimpan & terjurnal.`, 'success');
@@ -9569,13 +9907,82 @@ async function submitPosOrder() {
 }
 window.submitPosOrder = submitPosOrder;
 
-function showB2bInvoiceModal() {
+async function showB2bInvoiceModal() {
+    B2bCartState = [];
+    const dl = document.getElementById('dl-b2b-partners');
+    if (dl) {
+        const partners = ((await getLocalData('branches_and_partners')) || []).filter((p) => String(p.partner_type).startsWith('B2B'));
+        const frag = document.createDocumentFragment();
+        partners.forEach((p) => {
+            const opt = createDomEl('option', { text: `${p.partner_name} (${p.partner_type})` });
+            opt.value = p.partner_id;
+            frag.appendChild(opt);
+        });
+        dl.replaceChildren(frag);
+    }
     document.getElementById('b2b-partner').value = '';
+    if (document.getElementById('b2b-sku')) document.getElementById('b2b-sku').value = '';
     document.getElementById('b2b-total').value = '';
     if (document.getElementById('b2b-email')) document.getElementById('b2b-email').value = '';
+    renderB2bCartList();
     document.getElementById('b2b-invoice-modal')?.classList.remove('hidden');
 }
 window.showB2bInvoiceModal = showB2bInvoiceModal;
+
+async function addB2bCartItem() {
+    const skuCode = document.getElementById('b2b-sku')?.value.trim();
+    if (!skuCode) {
+        showToast('Scan atau pilih barcode SKU terlebih dahulu.', 'warning');
+        return;
+    }
+    const allSkus = (await getLocalData('finished_goods_skus')) || [];
+    const match = allSkus.find((x) => x.sku_barcode === skuCode);
+    const invType = document.getElementById('b2b-type')?.value || 'OUTRIGHT_SALE';
+    const basePrice = match ? Math.round(parseFloat(match.locked_price_idr) || 0) : 0;
+    B2bCartState.push({
+        sku_barcode: skuCode,
+        tier_code: invType === 'CONSIGNMENT_SETTLE' ? 'B2B_CONSIGN' : 'B2B_OUTRIGHT',
+        qty: 1,
+        unit_price_idr: basePrice,
+        subtotal_idr: basePrice
+    });
+    document.getElementById('b2b-sku').value = '';
+    renderB2bCartList();
+}
+window.addB2bCartItem = addB2bCartItem;
+
+function renderB2bCartList() {
+    const box = document.getElementById('b2b-cart-list');
+    if (!box) return;
+    if (B2bCartState.length === 0) {
+        box.replaceChildren();
+        return;
+    }
+    const frag = document.createDocumentFragment();
+    let sum = 0;
+    B2bCartState.forEach((item, idx) => {
+        sum += item.subtotal_idr;
+        const rmBtn = createDomEl('button', { type: 'button', className: 'premium-btn btn-sec btn-sm', text: '×', style: { padding: '1px 6px', fontSize: '11px' } });
+        rmBtn.addEventListener('click', () => {
+            B2bCartState.splice(idx, 1);
+            renderB2bCartList();
+        });
+        frag.appendChild(
+            createDomEl('div', {
+                style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '4px 8px', border: '1px solid var(--border-color)', borderRadius: '6px', marginBottom: '4px' },
+                children: [
+                    createDomEl('span', { text: `${item.sku_barcode} (${item.tier_code})` }),
+                    createDomEl('div', {
+                        style: { display: 'flex', alignItems: 'center', gap: '8px' },
+                        children: [createDomEl('strong', { text: formatRupiah(item.subtotal_idr) }), rmBtn]
+                    })
+                ]
+            })
+        );
+    });
+    box.replaceChildren(frag);
+    if (sum > 0) document.getElementById('b2b-total').value = Math.round(sum);
+}
 
 async function submitB2bInvoice() {
     const invType = document.getElementById('b2b-type')?.value || 'OUTRIGHT_SALE';
@@ -9588,7 +9995,7 @@ async function submitB2bInvoice() {
         return;
     }
     const actor = State.currentUser ? State.currentUser.username : 'admin';
-    const payload = { invoice_id: `B2B-${Date.now()}`, date: new Date().toISOString(), partner_id: partner, invoice_type: invType, due_date: due, total_idr: Math.round(total), paid_idr: 0, status: 'OPEN', partner_email: partnerEmail, tracking_token: 'TRK-' + Math.random().toString(36).slice(2, 10).toUpperCase(), portal_base_url: window.location.origin + window.location.pathname, created_by: actor, items: [] };
+    const payload = { invoice_id: `B2B-${Date.now()}`, date: new Date().toISOString(), partner_id: partner, invoice_type: invType, due_date: due, total_idr: Math.round(total), paid_idr: 0, status: 'OPEN', partner_email: partnerEmail, tracking_token: 'TRK-' + Math.random().toString(36).slice(2, 10).toUpperCase(), portal_base_url: window.location.origin + window.location.pathname, created_by: actor, items: B2bCartState.slice() };
     await saveLocalData('b2b_invoices', payload);
     await queueSyncTask('SAVE_B2B_INVOICE', payload);
     document.getElementById('b2b-invoice-modal')?.classList.add('hidden');
@@ -9652,6 +10059,33 @@ async function submitBuybackReturn() {
     const payload = { buyback_id: `BB-${Date.now()}`, date: new Date().toISOString(), sku_barcode: sku, customer_name: cust, buyback_price_idr: Math.round(price), admin_fee_idr: Math.round(adminFee), disposition_path: path, weight_gr: Math.round(weight * 1000) / 1000, processed_by: actor };
     await saveLocalData('buyback_returns', payload);
     await queueSyncTask('SAVE_BUYBACK_RETURN', payload);
+
+    if (path === 'REPOLISH_RESELL') {
+        const rpWo = {
+            spk_id: `SPK-RP-${Date.now().toString().slice(-6)}`,
+            order_type: 'REPOLISH_RESELL',
+            source_order_id: payload.buyback_id,
+            production_path: 'REPAIR',
+            model_code: sku || 'REPOLISH',
+            ring_size: '-',
+            metal_type: 'AU750_YG',
+            target_weight_gr: payload.weight_gr,
+            deadline: '',
+            status: 'QUEUED',
+            created_at: new Date().toISOString()
+        };
+        await saveLocalData('work_orders', rpWo);
+        await queueSyncTask('SAVE_WORK_ORDER', rpWo);
+        if (sku) {
+            const skus = (await getLocalData('finished_goods_skus')) || [];
+            const m = skus.find((x) => x.sku_barcode === sku);
+            if (m) {
+                m.status = 'REPOLISH_WIP';
+                await saveLocalData('finished_goods_skus', m);
+            }
+        }
+    }
+
     document.getElementById('buyback-modal')?.classList.add('hidden');
     showToast(`Buyback ${payload.buyback_id} (${path}) dicatat.`, 'success');
     await renderSprint4Tables();
@@ -9659,7 +10093,24 @@ async function submitBuybackReturn() {
 }
 window.submitBuybackReturn = submitBuybackReturn;
 
-function showHrPayrollModal() {
+async function showHrPayrollModal() {
+    const dl = document.getElementById('dl-hr-craftsmen');
+    if (dl) {
+        const gs = (await getLocalData('master_goldsmiths')) || [];
+        const us = (await getLocalData('master_users')) || [];
+        const frag = document.createDocumentFragment();
+        gs.forEach((g) => {
+            const opt = createDomEl('option', { text: `Pengrajin (${g.id})` });
+            opt.value = g.name || g.id;
+            frag.appendChild(opt);
+        });
+        us.forEach((u) => {
+            const opt = createDomEl('option', { text: `${u.role || 'Staff'} (${u.store_code || 'HQ'})` });
+            opt.value = u.username;
+            frag.appendChild(opt);
+        });
+        dl.replaceChildren(frag);
+    }
     document.getElementById('hr-name').value = '';
     document.getElementById('hr-role').value = '';
     document.getElementById('hr-base').value = '0';
@@ -9669,6 +10120,34 @@ function showHrPayrollModal() {
     document.getElementById('hr-payroll-modal')?.classList.remove('hidden');
 }
 window.showHrPayrollModal = showHrPayrollModal;
+
+async function autoCalcPayrollForPerson() {
+    const name = document.getElementById('hr-name')?.value.trim();
+    if (!name) {
+        showToast('Pilih atau ketik nama pengrajin/karyawan terlebih dahulu.', 'warning');
+        return;
+    }
+    const gs = (await getLocalData('master_goldsmiths')) || [];
+    const matchGs = gs.find((g) => (g.name || '').toLowerCase() === name.toLowerCase() || g.id === name);
+    const jobs = (await getLocalData('master_productionjobs')) || [];
+    const personJobs = jobs.filter((j) => {
+        const jName = String(j.goldsmith_name || j.goldsmith_id || '').toLowerCase();
+        return jName === name.toLowerCase() || (matchGs && j.goldsmith_id === matchGs.id);
+    });
+    const completedCount = personJobs.filter((j) => j.status === 'CLEARED' || j.status === 'CLEARED_PAID').length;
+    const unpaidPenalty = personJobs
+        .filter((j) => j.status === 'PENALTY' && (parseFloat(j.penalty_amount) || 0) > 0)
+        .reduce((acc, j) => acc + (parseFloat(j.penalty_amount) || 0), 0);
+
+    const estPieceRate = completedCount * 150000;
+    if (matchGs && !document.getElementById('hr-role').value) {
+        document.getElementById('hr-role').value = 'Pengrajin / Tukang';
+    }
+    document.getElementById('hr-piece').value = Math.round(estPieceRate);
+    document.getElementById('hr-ded').value = Math.round(unpaidPenalty);
+    showToast(`Dihitung: ${completedCount} SPK selesai (${formatRupiah(estPieceRate)}) & potongan susut ${formatRupiah(unpaidPenalty)}.`, 'info');
+}
+window.autoCalcPayrollForPerson = autoCalcPayrollForPerson;
 
 async function submitHrPayroll() {
     const name = document.getElementById('hr-name')?.value.trim();
@@ -10670,12 +11149,104 @@ async function submitBranchPartner(e) {
         credit_limit_idr: creditLimit,
         contact_email: email
     };
+    await saveLocalData('branches_and_partners', payload);
     await queueSyncTask('SAVE_MASTER_RECORD', { table: 'branches_and_partners', record: payload });
     document.getElementById('branch-partner-modal')?.classList.add('hidden');
     showToast(`Cabang / Mitra ${partnerName} berhasil disimpan.`, 'success');
+    await refreshAllData();
     runBackgroundSync();
 }
 window.submitBranchPartner = submitBranchPartner;
+
+async function renderBranchesPartnersTable() {
+    const tbody = document.querySelector('#table-admin-branches tbody');
+    if (!tbody) return;
+    const rows = (await getLocalData('branches_and_partners')) || [];
+    if (rows.length === 0) {
+        renderEmptyTableRow(tbody, 6, 'Belum ada data cabang atau mitra B2B.');
+        return;
+    }
+    const frag = document.createDocumentFragment();
+    rows.forEach((bp) => {
+        const delBtn = createDomEl('button', {
+            className: 'action-btn-circle trash',
+            title: 'Hapus Cabang/Mitra',
+            children: [createDomEl('i', { className: 'fa-regular fa-trash-can' })]
+        });
+        delBtn.addEventListener('click', async () => {
+            if (!confirm(`Hapus cabang/mitra ${bp.partner_name}?`)) return;
+            await deleteLocalData('branches_and_partners', bp.partner_id);
+            await queueSyncTask('DELETE_MASTER_RECORD', { table: 'branches_and_partners', id: bp.partner_id });
+            await refreshAllData();
+            runBackgroundSync();
+        });
+        const tr = createDomEl('tr', {
+            children: [
+                createDomEl('td', { children: [createDomEl('strong', { text: bp.partner_id })] }),
+                createDomEl('td', { children: [createDomEl('span', { className: 'badge secondary', text: bp.partner_type || '-' })] }),
+                createDomEl('td', { text: bp.partner_name || '-' }),
+                createDomEl('td', { text: formatRupiah(bp.credit_limit_idr || 0) }),
+                createDomEl('td', { text: bp.contact_email || '-' }),
+                createDomEl('td', { style: { textAlign: 'center' }, children: [delBtn] })
+            ]
+        });
+        frag.appendChild(tr);
+    });
+    tbody.replaceChildren(frag);
+}
+window.renderBranchesPartnersTable = renderBranchesPartnersTable;
+
+async function renderPendingVaultApprovals() {
+    const tbody = document.querySelector('#table-vault-mutations-pending tbody');
+    if (!tbody) return;
+    const all = (await getLocalData('master_approval_periods')) || [];
+    const pending = all.filter((r) => r.record_type === 'MAKER_CHECKER' && r.target_table === 'VaultLedgerMutations' && r.status === 'PENDING');
+    if (pending.length === 0) {
+        renderEmptyTableRow(tbody, 5, 'Tidak ada mutasi brankas menunggu persetujuan.');
+        return;
+    }
+    const frag = document.createDocumentFragment();
+    pending.forEach((rec) => {
+        const actionCell = createDomEl('td', { style: { textAlign: 'center' } });
+        if (isAdminOrOwner()) {
+            const btnOk = createDomEl('button', {
+                className: 'premium-btn btn-sm',
+                text: 'Setujui',
+                style: { padding: '3px 8px', fontSize: '11px', marginRight: '4px' }
+            });
+            btnOk.addEventListener('click', async () => {
+                await handleResolveApproval(rec.id, 'APPROVED');
+                await renderPendingVaultApprovals();
+            });
+            const btnNo = createDomEl('button', {
+                className: 'premium-btn btn-sm btn-sec',
+                text: 'Tolak',
+                style: { padding: '3px 8px', fontSize: '11px' }
+            });
+            btnNo.addEventListener('click', async () => {
+                await handleResolveApproval(rec.id, 'REJECTED');
+                await renderPendingVaultApprovals();
+            });
+            actionCell.appendChild(btnOk);
+            actionCell.appendChild(btnNo);
+        } else {
+            actionCell.appendChild(createDomEl('span', { text: 'Menunggu Owner', style: { fontSize: '11px', color: 'var(--text-muted)' } }));
+        }
+        frag.appendChild(
+            createDomEl('tr', {
+                children: [
+                    createDomEl('td', { children: [createDomEl('strong', { text: rec.id })] }),
+                    createDomEl('td', { text: rec.target_id || '-' }),
+                    createDomEl('td', { text: rec.requested_by || '-' }),
+                    createDomEl('td', { children: [createDomEl('span', { className: 'badge warning', text: rec.status })] }),
+                    actionCell
+                ]
+            })
+        );
+    });
+    tbody.replaceChildren(frag);
+}
+window.renderPendingVaultApprovals = renderPendingVaultApprovals;
 
 function showSkuSpecModal() {
     document.getElementById('sku-spec-modal')?.classList.remove('hidden');
@@ -10764,3 +11335,89 @@ async function submitManualJournal(e) {
     runBackgroundSync();
 }
 window.submitManualJournal = submitManualJournal;
+
+// ============================================================================
+// SECTION 24: TAHAP 3 — RESTOCK READY STOCK & PELUNASAN PIUTANG SUSUT TUKANG
+// ============================================================================
+
+function openReadyStockRestockModal() {
+    showWorkOrderModal();
+    const typeSel = document.getElementById('wo-order-type');
+    if (typeSel) typeSel.value = 'READY_STOCK';
+    const pathSel = document.getElementById('wo-path');
+    if (pathSel) pathSel.value = 'CASTING';
+    showToast('Mode Restock Ready Stock aktif — isi model & target berat untuk masuk ke Pohon Cor.', 'info');
+}
+window.openReadyStockRestockModal = openReadyStockRestockModal;
+
+async function renderShrinkageAuditsTable() {
+    const tbody = document.querySelector('#table-shrinkage-audits tbody');
+    if (!tbody) return;
+    const jobs = (await getLocalData('master_productionjobs')) || [];
+    const auditRows = jobs.filter((j) => (parseFloat(j.penalty_amount) || 0) > 0 || j.status === 'PENALTY' || j.status === 'CLEARED_PAID');
+    if (auditRows.length === 0) {
+        renderEmptyTableRow(tbody, 7, 'Tidak ada piutang susut pengrajin yang tercatat.');
+        return;
+    }
+    const frag = document.createDocumentFragment();
+    auditRows.slice().reverse().forEach((j) => {
+        const isPaid = j.status === 'CLEARED_PAID';
+        const actCell = createDomEl('td', { style: { textAlign: 'center' } });
+        if (!isPaid && isAdminOrOwner()) {
+            const btn = createDomEl('button', {
+                className: 'premium-btn btn-sm',
+                text: 'Lunasi / Potong',
+                style: { padding: '3px 8px', fontSize: '11px' }
+            });
+            btn.addEventListener('click', () => settleCraftsmanShrinkageDebt(j.id));
+            actCell.appendChild(btn);
+        } else {
+            actCell.appendChild(createDomEl('span', { text: isPaid ? 'Lunas' : '-', style: { fontSize: '11px', color: 'var(--text-muted)' } }));
+        }
+        frag.appendChild(
+            createDomEl('tr', {
+                children: [
+                    createDomEl('td', { children: [createDomEl('strong', { text: j.id })] }),
+                    createDomEl('td', { text: j.repair_number || '-' }),
+                    createDomEl('td', { text: j.goldsmith_id || j.goldsmith_name || '-' }),
+                    createDomEl('td', { text: `${(parseFloat(j.loss_percentage) || 0).toFixed(2)}%` }),
+                    createDomEl('td', { children: [createDomEl('strong', { text: formatRupiah(j.penalty_amount || 0), style: { color: isPaid ? 'var(--green)' : 'var(--red)' } })] }),
+                    createDomEl('td', { children: [createDomEl('span', { className: isPaid ? 'badge success' : 'badge danger', text: isPaid ? 'LUNAS' : 'PIUTANG' })] }),
+                    actCell
+                ]
+            })
+        );
+    });
+    tbody.replaceChildren(frag);
+}
+window.renderShrinkageAuditsTable = renderShrinkageAuditsTable;
+
+async function settleCraftsmanShrinkageDebt(jobId) {
+    const jobs = (await getLocalData('master_productionjobs')) || [];
+    const job = jobs.find((j) => j.id === jobId);
+    if (!job) return;
+    const amt = Math.round(parseFloat(job.penalty_amount) || 0);
+    if (amt <= 0) return;
+    if (!confirm(`Lunasi / potong gaji piutang susut SPK ${jobId} sebesar ${formatRupiah(amt)}?`)) return;
+
+    job.status = 'CLEARED_PAID';
+    await saveLocalData('master_productionjobs', job);
+    await queueSyncTask('UPDATE_PRODUCTION_JOB', job);
+    await queueSyncTask('POST_MANUAL_JOURNAL', {
+        header: {
+            date: new Date().toISOString(),
+            event_type: 'SHRINKAGE_DEBT_SETTLEMENT',
+            source_doc_id: `SETTLE-${jobId}`,
+            description: `Pelunasan Piutang Susut Pengrajin SPK ${jobId}`,
+            created_by: State.currentUser?.username || 'finance'
+        },
+        lines: [
+            { account_code: '1-1101', account_name: 'Kas / Potong Upah Pengrajin', debit_idr: amt, credit_idr: 0, debit_weight_gr: 0, credit_weight_gr: 0, memo: `Pelunasan susut ${jobId}` },
+            { account_code: '1-3102', account_name: 'Piutang Susut Pengrajin', debit_idr: 0, credit_idr: amt, debit_weight_gr: 0, credit_weight_gr: 0, memo: `Pelunasan susut ${jobId}` }
+        ]
+    });
+    showToast(`Piutang susut ${jobId} (${formatRupiah(amt)}) berhasil dilunasi.`, 'success');
+    await renderShrinkageAuditsTable();
+    runBackgroundSync();
+}
+window.settleCraftsmanShrinkageDebt = settleCraftsmanShrinkageDebt;
